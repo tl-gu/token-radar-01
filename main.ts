@@ -1,5 +1,14 @@
 // A working token-radar-01 entry (Node 22, standard library only).
 //
+// Radar-2 model (lib/model.ts), written for this entry:
+// - category share multiple: each category's median mcap/TVL among already-launched
+//   protocols, shrunk toward the all-market median with 8 pseudo-observations,
+//   clamped to 0.05-1.0, so no single category dominates the ranking;
+// - growth factor: the 7-day TVL change, clamped to -50..+100 and weighted 0.6;
+// - issuance window: younger protocols score higher, older ones fade;
+// - chain factor: +2% per extra chain, capped at 1.10.
+// No protocol is special-cased by name anywhere in the model.
+//
 // The program reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
 // pre-token protocol with the model in lib/model.ts, writes the ranked board to /output/board.json, and
 // copies this repository's dashboard/ and screenshots/ to /output. Last, it writes /output/dossier.json,
@@ -71,7 +80,8 @@ function copyFiles(from: string, to: string): string[] {
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
-if (shots.length < 3) {
+const MIN_SCREENSHOTS = 3;
+if (shots.length < MIN_SCREENSHOTS) {
   process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
   process.exit(1);
 }
