@@ -1,46 +1,60 @@
-// Token Radar's model, radar-3: one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model, radar-4: one snapshot of the protocol universe in, one ranked board out.
 //
 // The board covers every slug in the snapshot's watchlist (the floor, never a ceiling) and every
-// rankable pre-token protocol below the floor: the early radar exists to find launches the floor
-// misses. A protocol is pre-token when its index entry records no token (no market cap, no
+// rankable pre-token protocol in the snapshot, above the floor or below it: the early radar exists
+// to find launches the floor misses, and a protocol the watchlist leaves out is no worse a subject.
+// A protocol is pre-token when its index entry records no token (no market cap, no
 // CoinGecko id, no symbol); live-token protocols are kept apart and shown as the market's own
 // values, never mixed into the ranked board. A protocol is rankable when it is pre-token, is not
 // an exchange, is not a versioned pool of another protocol, and is not a wrapped, staked or
-// bridged product (Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC):
-// those are products of a token that already trades, not a launch of their own.
+// bridged product (Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC,
+// and any name carrying a whole word wrapped, staked or staking, or beginning with an exchange's
+// name): those are products of a token that already trades, not a launch of their own. The
+// watchlist's own rule is the test, applied to every protocol instead of only to the floor.
 //
-// Implied value is fitted from the snapshot itself, not from a hand-picked constant. radar-3
-// changes three things radar-2 got wrong, each visible in the v1 board:
+// Implied value is fitted from the snapshot itself, not from a hand-picked constant. radar-4
+// changes four things radar-3 got wrong, each visible in the v2 board:
 //
-//   category multiple: radar-2 took a plain median of live market-cap/TVL ratios and shrank
-//     it linearly toward the market median with 8 pseudo-observations. One live peer with an
-//     extreme ratio (a single Risk Curator at 2.97x, a Prediction Market at 400x) then set a
-//     whole category's multiple, and a category whose live peers trade near zero (Onchain
-//     Capital Allocator at 0.006x) was lifted 29x toward the market. radar-3 winsorizes every
-//     live ratio to [0.001, 3.0] first, then shrinks in log space: log(multiple) is the
-//     peer-count-weighted mean of log(category median) and log(market median) with 4
-//     pseudo-observations. An extreme peer can no longer dominate, and a thin peer set
-//     (fewer than 3 live protocols) is pulled most of the way to the market median, which
-//     the multiples table shows by printing the peer count beside every multiple.
-//     Clamped to [0.03, 1.0].
-//   growth: radar-2 clamped the raw seven-day change to [-50, +100] at weight 0.6, so a
-//     +4448% spike on one small protocol (Shift DeFi) scored like a +100% boom, and the
-//     market's own drift (median change -8.2% this snapshot) counted as a penalty for
-//     every protocol. radar-3 measures growth relative to the snapshot's median
-//     seven-day change, clamps the relative change to [-30, +50] at weight 0.5, and treats
-//     a missing change as the market median (relative 0), not as zero growth.
-//   launch window: radar-2 used a step function (0.80/0.92/1.00) with hard cliffs at
-//     90/365/1095/1825 days, so two protocols a day apart in age could differ by 12%.
-//     radar-3 uses a smooth curve in log-age, a Gaussian peaking at 730 days (two
-//     years, the age a launch most often lands in) with sigma 0.9 in log space, floored
-//     at 0.80 and peaking at 1.00; unknown age stays 0.85.
+//   category multiple: radar-3 took a median of live ratios winsorized to [0.001, 3.0] and
+//     shrank it in log space with 4 pseudo-observations. Two things stayed wrong. First,
+//     the median of two peers is their mean, so one 3.0x peer and one 0.065x peer (Token
+//     Locker) set a 1.53x median, and a single 3.0x peer (Risk Curators, Chain, Prediction
+//     Market) still set a 0.36x multiple after shrinkage. Second, the live ratios are
+//     wildly right-skewed (median 0.22x, 75th percentile 1.06x, 95th 12.2x), so a 3.0 cap
+//     lets the tail in. radar-4 winsorizes every live ratio to [0.01, 1.0] — no live
+//     protocol is credited with more than $1 of market cap per $1 of TVL — and fits the
+//     multiple as a shrunken geometric mean in log space: log(multiple) is the mean of
+//     the peers' log ratios and 8 pseudo-observations at the market's geometric mean
+//     (0.18x this snapshot), clamped to [0.03, 0.60]. A thin peer set is now pulled most
+//     of the way to the market, and the fitted multiples compress to 0.11x-0.26x instead
+//     of 0.08x-0.36x, so no thin category can put its protocols at the top on its own.
+//   growth: radar-3 weighted relative growth 0.5, which made it a rounding error next
+//     to TVL: the top rows' growth multipliers sat at 0.99-1.07. radar-4 weights it 0.8
+//     and clamps the relative change to [-40, +60], so beating the market by 10 points
+//     is worth 8% and a genuine boom is worth up to 48%, while a +4448% spike on one
+//     small protocol (Shift DeFi) still scores as a +60% boom, not as a 44x one.
+//   launch window: radar-3's Gaussian (sigma 0.9, floor 0.80) cut a 45-day-old protocol
+//     to 0.80, a 20% penalty for being young, when age is the weakest of the three
+//     signals and a young protocol with real TVL is exactly the early find the radar
+//     exists for. radar-4 widens sigma to 1.2 and raises the floor to 0.85, so the
+//     window spans 0.85-1.00 and age is a tiebreaker, not a driver.
+//   coverage: radar-3 ranked the watchlist plus rankable protocols below the floor
+//     only, so 20 rankable protocols above the floor that the watchlist leaves out
+//     were dropped — including Sentora Curator, $2.76B of TVL, the largest pre-token
+//     Risk Curator in the snapshot, which would have ranked near the top. radar-4
+//     ranks every rankable protocol, 198 rows, and says in the dashboard which
+//     pre-token names below the floor it leaves out and why (versioned pools and
+//     staking products, by the same rule).
 //
-//   implied = round(tvl_usd x category_multiple x (1 + relative_growth/100 x 0.5)
+//   implied = round(tvl_usd x category_multiple x (1 + relative_growth/100 x 0.8)
 //                   x launch_window x chain_factor)
 //   chain factor = 1 + 0.02 per chain beyond the first, capped at 1.10 (reach, not size)
 //
 // No protocol name is ever special-cased: the same function scores every row, and the page
 // recomputes each row from the same figures, so the board and the page are visibly one arithmetic.
+// The dashboard also runs the model three ways with one input switched off (no growth, one
+// flat multiple for every category, no launch window) and reports which of the top 10 each
+// change moves, so the reader can see what the ranking actually rests on.
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -80,29 +94,32 @@ export interface ModelConstants {
   age_peak_days: number;
   /** Width of the launch window in log-age. */
   age_sigma_log: number;
-  /** Live market-cap/TVL ratios are winsorized to this range before any median is taken. */
+  /** Floor of the launch window: the least any age scores. */
+  window_floor: number;
+  /** Live market-cap/TVL ratios are winsorized to this range before any mean is taken. */
   ratio_floor: number;
   ratio_cap: number;
 }
 
 export const MODEL: ModelConstants = {
-  growth_weight: 0.5,
-  growth_floor: -30,
-  growth_cap: 50,
-  shrink_pseudo: 4,
+  growth_weight: 0.8,
+  growth_floor: -40,
+  growth_cap: 60,
+  shrink_pseudo: 8,
   multiple_floor: 0.03,
-  multiple_cap: 1.0,
+  multiple_cap: 0.6,
   chain_step: 0.02,
   chain_cap: 1.1,
   unknown_age_window: 0.85,
   age_peak_days: 730,
-  age_sigma_log: 0.9,
-  ratio_floor: 0.001,
-  ratio_cap: 3.0,
+  age_sigma_log: 1.2,
+  window_floor: 0.85,
+  ratio_floor: 0.01,
+  ratio_cap: 1.0,
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -111,7 +128,8 @@ export const LIVE_ROWS = 24;
 export interface CategoryMultiple {
   category: string;
   n_live: number;
-  median_live: number | null;
+  /** Winsorized geometric mean of the live peers' market-cap/TVL ratios, or null. */
+  peer_geomean: number | null;
   multiple: number;
 }
 
@@ -148,6 +166,8 @@ export interface BoardRow {
   };
   confidence: 'high' | 'medium' | 'low';
   rationale: string;
+  /** What is weak about this row's evidence, in short phrases the detail view shows. */
+  risks: string[];
   farm_steps: string[];
 }
 
@@ -170,6 +190,8 @@ export interface RadarRow {
   chain_factor: number;
   confidence: 'high' | 'medium' | 'low';
   rationale: string;
+  /** What is weak about this row's evidence, in short phrases the detail view shows. */
+  risks: string[];
 }
 
 /** A live-token protocol: it already trades, so the board shows the market's own value, not a model's. */
@@ -195,9 +217,22 @@ export interface RadarData {
   live_size: number;
   /** The snapshot's median seven-day TVL change, in per cent: growth is measured against it. */
   median_change_7d: number;
+  /** Geometric mean of every live protocol's winsorized market-cap/TVL ratio. */
+  overall_geomean: number;
   multiples: CategoryMultiple[];
   rows: RadarRow[];
   live: LiveRow[];
+  /** What the top 10 would be with one input switched off, and how many of the top 10 each change keeps. */
+  sensitivity: {
+    growth_zero_top10: string[];
+    flat_multiple_top10: string[];
+    no_window_top10: string[];
+    overlap_growth_zero: number;
+    overlap_flat_multiple: number;
+    overlap_no_window: number;
+  };
+  /** Pre-token names below the floor the board leaves out, and why: staking products, by the watchlist's own rule. */
+  excluded_below_floor: string[];
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -225,13 +260,14 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
 }
 
 /** The launch-window factor for an age in days (null: unknown age). A smooth curve in
- *  log-age: it rises from 0.80 for a protocol listed days ago to 1.00 at two years, then
- *  falls back toward 0.80 for one listed many years ago with no token yet. No cliffs:
- *  two protocols a day apart in age score within a fraction of a per cent of each other. */
+ *  log-age: it rises from 0.85 for a protocol listed days ago to 1.00 at two years, then
+ *  falls back toward 0.85 for one listed many years ago with no token yet. No cliffs:
+ *  two protocols a day apart in age score within a fraction of a per cent of each other,
+ *  and age spans only 0.85-1.00, so it breaks ties instead of deciding the board. */
 export function launchWindow(age: number | null): number {
   if (age === null) return MODEL.unknown_age_window;
   const d = Math.log(Math.max(1, age)) - Math.log(MODEL.age_peak_days);
-  const w = 0.8 + 0.2 * Math.exp(-(d * d) / (2 * MODEL.age_sigma_log * MODEL.age_sigma_log));
+  const w = MODEL.window_floor + (1 - MODEL.window_floor) * Math.exp(-(d * d) / (2 * MODEL.age_sigma_log * MODEL.age_sigma_log));
   return Math.round(w * 1e4) / 1e4;
 }
 
@@ -242,14 +278,16 @@ function medianOf(sorted: number[]): number | null {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** A live market-cap/TVL ratio, winsorized: a 400x outlier and a 0.000x stub are both
- *  pulled to the edge of the range instead of being allowed to set a category's median. */
+/** A live market-cap/TVL ratio, winsorized: the live ratios run from 0.01x to 69x,
+ *  so a 3.0 cap still lets the tail in; at 1.0 no live protocol is credited with more
+ *  than $1 of market cap per $1 of TVL, and the floor keeps a near-zero stub from
+ *  dragging a category's geometric mean to nothing. */
 function winsorizeRatio(ratio: number): number {
   return Math.min(MODEL.ratio_cap, Math.max(MODEL.ratio_floor, ratio));
 }
 
 /** The snapshot's median seven-day TVL change, in per cent: the market's own drift,
- *  which radar-3 measures every protocol's growth against. */
+ *  which radar-4 measures every protocol's growth against. */
 export function marketMedianGrowth(snapshot: Snapshot): number {
   const changes = snapshot.protocols
     .map((p) => p.change_7d)
@@ -259,39 +297,37 @@ export function marketMedianGrowth(snapshot: Snapshot): number {
 }
 
 /** Every category's fitted multiple, from the snapshot's own live protocols.
- *  In log space: log(multiple) is the peer-count-weighted mean of log(category median)
- *  and log(market median), so one extreme peer cannot dominate a category and a thin
- *  peer set is pulled most of the way to the market. */
+ *  In log space throughout: the multiple is the shrunken geometric mean of the
+ *  category's live peers, log(multiple) = (sum of log peer ratios + 8 x log of the
+ *  market's geometric mean) / (peers + 8). A median of two peers is their mean, so
+ *  one 3.0x peer and one 0.065x peer used to set a 1.53x median; a geometric mean
+ *  in log space cannot be pulled that way, and 8 pseudo-observations pull a thin
+ *  peer set most of the way to the market. */
 export function categoryMultiples(snapshot: Snapshot): { overall: number; table: CategoryMultiple[] } {
   const live = snapshot.protocols.filter(
     (p) => p.mcap_usd !== null && p.gecko_id !== null && p.symbol !== null && p.mcap_usd > 0 && p.tvl_usd > 0,
   );
-  const ratios = live.map((p) => winsorizeRatio((p.mcap_usd as number) / p.tvl_usd)).sort((a, b) => a - b);
-  const overall = medianOf(ratios) ?? 0.205;
+  const logRatios = live.map((p) => Math.log(winsorizeRatio((p.mcap_usd as number) / p.tvl_usd)));
+  const overall = Math.exp(logRatios.reduce((a, b) => a + b, 0) / Math.max(1, logRatios.length));
   const byCategory = new Map<string, number[]>();
   for (const p of live) {
     const key = p.category ?? 'Other';
     const list = byCategory.get(key) ?? [];
-    list.push(winsorizeRatio((p.mcap_usd as number) / p.tvl_usd));
+    list.push(Math.log(winsorizeRatio((p.mcap_usd as number) / p.tvl_usd)));
     byCategory.set(key, list);
   }
   const categories = [...new Set(snapshot.protocols.map((p) => p.category ?? 'Other'))].sort();
   const table: CategoryMultiple[] = categories.map((category) => {
-    const peers = (byCategory.get(category) ?? []).sort((a, b) => a - b);
-    const med = medianOf(peers);
-    const multiple =
-      med === null
-        ? Math.min(MODEL.multiple_cap, Math.max(MODEL.multiple_floor, overall))
-        : Math.min(
-            MODEL.multiple_cap,
-            Math.max(
-              MODEL.multiple_floor,
-              Math.exp(
-                (peers.length * Math.log(med) + MODEL.shrink_pseudo * Math.log(overall)) / (peers.length + MODEL.shrink_pseudo),
-              ),
-            ),
-          );
-    return { category, n_live: peers.length, median_live: med === null ? null : Math.round(med * 1e4) / 1e4, multiple: Math.round(multiple * 1e4) / 1e4 };
+    const peers = byCategory.get(category) ?? [];
+    const peerGeo = peers.length === 0 ? null : Math.exp(peers.reduce((a, b) => a + b, 0) / peers.length);
+    const multiple = Math.min(
+      MODEL.multiple_cap,
+      Math.max(
+        MODEL.multiple_floor,
+        Math.exp((peers.reduce((a, b) => a + b, 0) + MODEL.shrink_pseudo * Math.log(overall)) / (peers.length + MODEL.shrink_pseudo)),
+      ),
+    );
+    return { category, n_live: peers.length, peer_geomean: peerGeo === null ? null : Math.round(peerGeo * 1e4) / 1e4, multiple: Math.round(multiple * 1e4) / 1e4 };
   });
   return { overall, table };
 }
@@ -321,6 +357,12 @@ export function impliedValue(
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
 const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
 
+/** A name beginning with an exchange's name is that exchange's product, not a launch. */
+const EXCHANGE_PREFIX = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i;
+
+/** A name carrying a whole word wrapped, staked or staking is a product of a token that trades. */
+const WRAPPED_OR_STAKED = /\b(wrapped|staked|staking)\b/i;
+
 /** Categories that are products of a token that already trades, never a launch of their own. */
 const NOT_A_LAUNCH = new Set(['CEX', 'Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC']);
 
@@ -329,9 +371,9 @@ export function isPreToken(p: SnapshotProtocol): boolean {
   return p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
 }
 
-/** Whether a protocol is one the board may rank: pre-token, not an exchange, not a versioned pool, not a wrapped/staked/bridged product. */
+/** Whether a protocol is one the board may rank: pre-token, not an exchange, not a versioned pool, not a wrapped/staked/bridged product. This is the watchlist's own rule, applied to every protocol instead of only to the floor: a staking vault below the floor is left out for the same reason a bridge above it is. */
 export function isRankable(p: SnapshotProtocol): boolean {
-  return isPreToken(p) && !NOT_A_LAUNCH.has(p.category ?? '') && !VERSIONED.test(p.name);
+  return isPreToken(p) && !NOT_A_LAUNCH.has(p.category ?? '') && !VERSIONED.test(p.name) && !EXCHANGE_PREFIX.test(p.name) && !WRAPPED_OR_STAKED.test(p.name);
 }
 
 /** The snapshot's protocol by slug. */
@@ -367,10 +409,26 @@ function rationaleFor(p: SnapshotProtocol, implied: number, multiple: number, ag
   const ageText = age === null ? 'with no listing date on record' : `listed ${age} days ago`;
   const chainText = p.chains.length > 1 ? `across ${p.chains.length} chains` : `on ${p.chains.length > 0 ? p.chains[0] : 'one chain'}`;
   const peers = nLive === 0 ? 'no live peer in its category' : `${nLive} live peer${nLive === 1 ? '' : 's'} in its category`;
-  return `${p.name} holds $${Math.round(p.tvl_usd / 1_000_000)}M of TVL ${chainText}, ${growth}, ${ageText}. Live ${p.category ?? 'protocols'} trade at ${multiple}x TVL (${peers}), which puts its launch near $${Math.round(implied / 1_000_000)}M.`;
+  const thin = nLive > 0 && nLive < 3 ? ` Only ${nLive} live peer${nLive === 1 ? '' : 's'} back this multiple, so treat it as a rough guide, not a price.` : '';
+  return `${p.name} holds $${Math.round(p.tvl_usd / 1_000_000)}M of TVL ${chainText}, ${growth}, ${ageText}. Live ${p.category ?? 'protocols'} trade at ${multiple}x TVL (${peers}), which puts its launch near $${Math.round(implied / 1_000_000)}M.${thin}`;
 }
 
-/** The protocols the board ranks, strongest first, with ranks 1..n. */
+/** What is weak about one row's evidence: thin peer set, missing figures, a single
+ *  chain, an extreme growth reading, or an age at either end of the window. */
+function risksOf(p: SnapshotProtocol, age: number | null, nLive: number, growthPct: number): string[] {
+  const risks: string[] = [];
+  if (nLive < 3) risks.push(`only ${nLive} live peer${nLive === 1 ? '' : 's'} back the category multiple`);
+  if (p.change_7d === null) risks.push('no seven-day change on record, so growth counts as the market median');
+  if (age === null) risks.push('no listing date on record, so the launch window is a guess');
+  if (p.chains.length <= 1) risks.push('on a single chain, so one chain outage ends the farm');
+  if (Math.abs(growthPct) >= 30) risks.push(`seven-day change is extreme (${growthPct >= 0 ? '+' : ''}${growthPct.toFixed(0)}% vs the market), so the growth factor is clamped`);
+  if (age !== null && age < 90) risks.push(`listed only ${age} days ago, so the record is short`);
+  if (age !== null && age > 1500) risks.push(`listed ${age} days ago with no token yet, so a launch may never come`);
+  return risks;
+}
+
+/** The protocols the board ranks, strongest first, with ranks 1..n: the watchlist
+ *  and every rankable pre-token protocol, above the floor or below it. */
 export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
   const { overall, table } = categoryMultiples(snapshot);
   const multiples = new Map(table.map((t) => [t.category, t.multiple]));
@@ -383,7 +441,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     if (p !== undefined) chosen.set(slug, p);
   }
   for (const p of snapshot.protocols) {
-    if (!chosen.has(p.slug) && isRankable(p) && p.tvl_usd < snapshot.floor_usd) chosen.set(p.slug, p);
+    if (!chosen.has(p.slug) && isRankable(p)) chosen.set(p.slug, p);
   }
   const scored = [...chosen.values()].map((p) => {
     const v = impliedValue(p, snapshot.as_of, model, multiples, overall, medianChange);
@@ -415,6 +473,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     },
     confidence: confidenceOf(s.p, s.age, peerCount.get(s.p.category ?? 'Other') ?? 0),
     rationale: rationaleFor(s.p, s.implied, Math.round(s.multiple * 1e4) / 1e4, s.age, peerCount.get(s.p.category ?? 'Other') ?? 0, medianChange),
+    risks: risksOf(s.p, s.age, peerCount.get(s.p.category ?? 'Other') ?? 0, s.growthPct),
     farm_steps: farmSteps(s.p, s.age).map(stepText),
   }));
 }
@@ -499,16 +558,19 @@ function deepenFor(p: SnapshotProtocol, capital: number, chain: string): string 
   return `Make a second $${half} deposit into ${name} on ${chain} through a different action from the first, such as a swap or a stake.`;
 }
 
-/** How to unwind: the exit is a step of its own, with the order and the cost stated,
- *  because a farm that cannot be exited cleanly is not a farm worth entering. */
+/** How to unwind: the exit is a step of its own, with the order, the cost and the
+ *  triggers stated, because a farm that cannot be exited cleanly is not a farm worth
+ *  entering. Exit when the token launches, when the protocol's TVL falls 20% in a
+ *  week, or when its points stop crediting for two weeks, whichever comes first. */
 function unwindFor(p: SnapshotProtocol, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
-  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `To exit, redeem the vault shares back to USDC on ${chain} in two halves a day apart, then revoke the vault's approval; keep the points receipt, the shares are gone once redeemed.`;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `To exit, repay the borrow in full first, then withdraw the supply on ${name}; withdrawing before repaying leaves the position under-collateralised.`;
-  if (c.includes('dex') || c.includes('yield')) return `To exit, remove the liquidity from ${name}'s pools on ${chain} in two halves, swap the pair tokens back to USDC, and revoke the pool approval.`;
-  if (c.includes('staking') || c.includes('restak')) return `To exit, unstake through ${name} and wait out its unbonding period before moving the funds; the receipt token is worthless once unstaked.`;
-  return `To exit, withdraw the position from ${name} on ${chain} in two halves a day apart, swap back to USDC, and revoke the protocol's approval.`;
+  const triggers = ` Exit when the token launches, when ${name}'s TVL falls 20% in a week, or when its points stop crediting for two weeks, whichever comes first.`;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `To exit, redeem the vault shares back to USDC on ${chain} in two halves a day apart, then revoke the vault's approval; keep the points receipt, the shares are gone once redeemed.${triggers}`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `To exit, repay the borrow in full first, then withdraw the supply on ${name}; withdrawing before repaying leaves the position under-collateralised.${triggers}`;
+  if (c.includes('dex') || c.includes('yield')) return `To exit, remove the liquidity from ${name}'s pools on ${chain} in two halves, swap the pair tokens back to USDC, and revoke the pool approval.${triggers}`;
+  if (c.includes('staking') || c.includes('restak')) return `To exit, unstake through ${name} and wait out its unbonding period before moving the funds; the receipt token is worthless once unstaked.${triggers}`;
+  return `To exit, withdraw the position from ${name} on ${chain} in two halves a day apart, swap back to USDC, and revoke the protocol's approval.${triggers}`;
 }
 
 /**
@@ -522,21 +584,23 @@ function unwindFor(p: SnapshotProtocol, chain: string): string {
  * chains, TVL, age), never from a hand-written list of names.
  */
 /** How to scale the position after the first snapshot: add capital and rebalance,
- *  a different action from both the core position and the deepen step. */
+ *  a different action from both the core position and the deepen step. Sized to the
+ *  wallet: small farms add half the amount above, large farms add three times it. */
 function scaleFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const half = Math.max(25, Math.round(capital / 2));
-  if (c.includes('dex') || c.includes('yield')) return `After the first snapshot, add $${half} to the ${p.name} pool on ${chain} and move the range to where the pool's volume actually sits.`;
-  if (c.includes('staking') || c.includes('restak')) return `After the first snapshot, add $${half} to the stake through ${p.name} and claim and restake the rewards earned so far.`;
-  if (c.includes('rwa')) return `After the first snapshot, add $${half} to the ${p.name} position on ${chain} and reinvest the yield it has paid.`;
-  return `After the first snapshot, add $${half} to the ${p.name} position on ${chain} and rebalance it toward the allocation the protocol's own page recommends.`;
+  const tiers = ` Small farms add $${Math.round(half / 2)} here, large farms add $${half * 3}.`;
+  if (c.includes('dex') || c.includes('yield')) return `After the first snapshot, add $${half} to the ${p.name} pool on ${chain} and move the range to where the pool's volume actually sits.${tiers}`;
+  if (c.includes('staking') || c.includes('restak')) return `After the first snapshot, add $${half} to the stake through ${p.name} and claim and restake the rewards earned so far.${tiers}`;
+  if (c.includes('rwa')) return `After the first snapshot, add $${half} to the ${p.name} position on ${chain} and reinvest the yield it has paid.${tiers}`;
+  return `After the first snapshot, add $${half} to the ${p.name} position on ${chain} and rebalance it toward the allocation the protocol's own page recommends.${tiers}`;
 }
 
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
-  const action = actionFor(p, capital, chain);
+  const action = `${actionFor(p, capital, chain)} Size it to your wallet: small farms use half the capital above, standard farms use it as stated, large farms use three times it and split it across two positions.`;
   const secondChain = p.chains.length > 1 ? p.chains[1]! : null;
   return [
     { text: `Use a fresh wallet that holds only the funds you plan to farm, fund it with $${capital + 20} of USDC on ${chain}, and keep its seed phrase offline; never farm from an exchange wallet.`, cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
@@ -593,15 +657,54 @@ export function radarRow(row: BoardRow): RadarRow {
     chain_factor: row.model.chain_factor,
     confidence: row.confidence,
     rationale: row.rationale,
+    risks: row.risks,
   };
+}
+
+/** The top 10 names a ranking would have with one input switched off: growth
+ *  ignored, one flat multiple for every category, or no launch window. */
+function sensitivityTop10(
+  snapshot: Snapshot,
+  model: ModelConstants,
+  multiples: Map<string, number>,
+  overall: number,
+  medianChange: number,
+  scored: { p: SnapshotProtocol; implied: number }[],
+  variant: 'growth' | 'flat' | 'window',
+): string[] {
+  const alt = scored.map((s) => {
+    const v = impliedValue(s.p, snapshot.as_of, model, multiples, overall, medianChange);
+    let imp = v.implied;
+    if (variant === 'growth') imp = Math.max(1, Math.round(s.p.tvl_usd * v.multiple * v.window * v.chainFactor));
+    if (variant === 'flat') imp = Math.max(1, Math.round(s.p.tvl_usd * overall * v.growthMult * v.window * v.chainFactor));
+    if (variant === 'window') imp = Math.max(1, Math.round(s.p.tvl_usd * v.multiple * v.growthMult * v.chainFactor));
+    return { name: s.p.name, imp };
+  });
+  alt.sort((a, b) => b.imp - a.imp || (a.name < b.name ? -1 : 1));
+  return alt.slice(0, 10).map((a) => a.name);
 }
 
 /** Everything the dashboard renders, from the snapshot. */
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
-  const { table } = categoryMultiples(snapshot);
+  const { overall, table } = categoryMultiples(snapshot);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
+  const multiples = new Map(table.map((t) => [t.category, t.multiple]));
+  const medianChange = marketMedianGrowth(snapshot);
+  const scored = board.map((r) => {
+    const p = snapshot.protocols.find((x) => x.slug === r.slug)!;
+    return { p, implied: r.implied_value_usd };
+  });
+  const top10 = board.slice(0, 10).map((r) => r.name);
+  const growthZero = sensitivityTop10(snapshot, model, multiples, overall, medianChange, scored, 'growth');
+  const flatMultiple = sensitivityTop10(snapshot, model, multiples, overall, medianChange, scored, 'flat');
+  const noWindow = sensitivityTop10(snapshot, model, multiples, overall, medianChange, scored, 'window');
+  const overlap = (alt: string[]): number => alt.filter((n) => top10.includes(n)).length;
+  const excluded = snapshot.protocols
+    .filter((p) => isPreToken(p) && p.tvl_usd < snapshot.floor_usd && !isRankable(p) && !['CEX', 'Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC'].includes(p.category ?? ''))
+    .map((p) => p.name)
+    .sort();
   const radar: RadarData = {
     as_of: snapshot.as_of,
     floor_usd: snapshot.floor_usd,
@@ -612,9 +715,19 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     early_size: early,
     live_size: live.length,
     median_change_7d: marketMedianGrowth(snapshot),
+    overall_geomean: Math.round(overall * 1e4) / 1e4,
     multiples: table,
     rows: board.map(radarRow),
     live,
+    sensitivity: {
+      growth_zero_top10: growthZero,
+      flat_multiple_top10: flatMultiple,
+      no_window_top10: noWindow,
+      overlap_growth_zero: overlap(growthZero),
+      overlap_flat_multiple: overlap(flatMultiple),
+      overlap_no_window: overlap(noWindow),
+    },
+    excluded_below_floor: excluded,
   };
   return { board, radar };
 }
