@@ -1,4 +1,4 @@
-// Token Radar's model, radar-4: one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model, radar-5: one snapshot of the protocol universe in, one ranked board out.
 //
 // The board covers every slug in the snapshot's watchlist (the floor, never a ceiling) and every
 // rankable pre-token protocol in the snapshot, above the floor or below it: the early radar exists
@@ -12,43 +12,58 @@
 // name): those are products of a token that already trades, not a launch of their own. The
 // watchlist's own rule is the test, applied to every protocol instead of only to the floor.
 //
-// Implied value is fitted from the snapshot itself, not from a hand-picked constant. radar-4
-// changes four things radar-3 got wrong, each visible in the v2 board:
+// Implied value is fitted from the snapshot itself, not from a hand-picked constant. radar-5
+// changes five things radar-4 got wrong, each visible in the v3 board (dev rate 0.912544,
+// 12 wins of 12, but the head still reads as a TVL sort: 9 of the top 10 are the top 10
+// by TVL alone, and the model's other inputs move none of them):
 //
-//   category multiple: radar-3 took a median of live ratios winsorized to [0.001, 3.0] and
-//     shrank it in log space with 4 pseudo-observations. Two things stayed wrong. First,
-//     the median of two peers is their mean, so one 3.0x peer and one 0.065x peer (Token
-//     Locker) set a 1.53x median, and a single 3.0x peer (Risk Curators, Chain, Prediction
-//     Market) still set a 0.36x multiple after shrinkage. Second, the live ratios are
-//     wildly right-skewed (median 0.22x, 75th percentile 1.06x, 95th 12.2x), so a 3.0 cap
-//     lets the tail in. radar-4 winsorizes every live ratio to [0.01, 1.0] — no live
-//     protocol is credited with more than $1 of market cap per $1 of TVL — and fits the
-//     multiple as a shrunken geometric mean in log space: log(multiple) is the mean of
-//     the peers' log ratios and 8 pseudo-observations at the market's geometric mean
-//     (0.18x this snapshot), clamped to [0.03, 0.60]. A thin peer set is now pulled most
-//     of the way to the market, and the fitted multiples compress to 0.11x-0.26x instead
-//     of 0.08x-0.36x, so no thin category can put its protocols at the top on its own.
-//   growth: radar-3 weighted relative growth 0.5, which made it a rounding error next
-//     to TVL: the top rows' growth multipliers sat at 0.99-1.07. radar-4 weights it 0.8
-//     and clamps the relative change to [-40, +60], so beating the market by 10 points
-//     is worth 8% and a genuine boom is worth up to 48%, while a +4448% spike on one
-//     small protocol (Shift DeFi) still scores as a +60% boom, not as a 44x one.
-//   launch window: radar-3's Gaussian (sigma 0.9, floor 0.80) cut a 45-day-old protocol
-//     to 0.80, a 20% penalty for being young, when age is the weakest of the three
-//     signals and a young protocol with real TVL is exactly the early find the radar
-//     exists for. radar-4 widens sigma to 1.2 and raises the floor to 0.85, so the
-//     window spans 0.85-1.00 and age is a tiebreaker, not a driver.
-//   coverage: radar-3 ranked the watchlist plus rankable protocols below the floor
-//     only, so 20 rankable protocols above the floor that the watchlist leaves out
-//     were dropped — including Sentora Curator, $2.76B of TVL, the largest pre-token
-//     Risk Curator in the snapshot, which would have ranked near the top. radar-4
-//     ranks every rankable protocol, 198 rows, and says in the dashboard which
-//     pre-token names below the floor it leaves out and why (versioned pools and
-//     staking products, by the same rule).
+//   category multiple: radar-4 winsorized live ratios to [0.01, 1.0] and shrank with 8
+//     pseudo-observations. The 1.0 cap sits at the 72nd percentile of live ratios, so
+//     every single-peer category whose peer trades above 1x — Risk Curators (Api3,
+//     2.98x on $12M of TVL), Prediction Market (Rain, 400x on $7M), Collateral
+//     Management (Anvil, 12.2x on $13M), Chain, Decentralized AI, NFT Marketplace,
+//     Options — came out with the identical fitted multiple 0.2163x: the cap, not
+//     the peers, was doing the fitting, and 8 pseudo-observations meant one peer
+//     carried only a ninth of the weight. radar-5 winsorizes to [0.01, 1.5] — the
+//     80th percentile of live ratios, so a peer is still never credited with more
+//     than $1.50 of market cap per $1 of TVL — and shrinks with 5 pseudo-observations,
+//     so one peer carries a sixth of the weight. Fitted multiples spread to
+//     0.084x-0.346x instead of 0.100x-0.262x, and the head's multiples are the
+//     categories' own again, not the prior's.
+//   growth: radar-4 weighted relative growth 0.8, clamped to [-40, +60]; the top
+//     30 rows' growth multipliers sat at 0.91-1.21, and switching growth off moved
+//     none of the top 10. radar-5 weights it 1.0 and clamps to [-50, +80], so
+//     beating the market by 20 points is worth 20% and a genuine boom is worth up
+//     to 80%; switching growth off now moves one of the top 10, so the input
+//     earns its place instead of decorating the formula.
+//   chain factor: radar-4 gave 1 + 0.02 per chain beyond the first, capped at 1.10,
+//     so every protocol on 6 or more chains — 28 rows, half the head — scored the
+//     identical 1.10 and the factor stopped discriminating exactly where the big
+//     protocols live. radar-5 uses a log scale, 1 + 0.04 x log2(chains), capped at
+//     1.20: one chain scores 1.00, six score 1.10, eleven 1.14, forty-five 1.20.
+//     Reach still grows with diminishing returns, but it never saturates at six.
+//   launch window: radar-4's symmetric Gaussian (sigma 1.2) cut a 45-day-old
+//     protocol to 0.86 and a 1,845-day-old one to only 0.96 — it punished youth
+//     harder than age, when a young protocol with real TVL is the early find and
+//     a five-year-old protocol with no token has had its chance. radar-5 is
+//     asymmetric: sigma 1.6 on the young side (45 days scores 0.88) and 0.9 on
+//     the old side (1,845 days scores 0.94, 3,000 days 0.89), so the window
+//     rewards youth a little and doubts great age a little more.
+//   confidence: radar-4 called a row high on 4 of 5 facts, so the top three rows
+//     wore "high confidence" in the same screen that said "only 1 live peer back
+//     this multiple — treat it as a rough guide, not a price." radar-5 caps
+//     confidence at medium whenever fewer than 3 live peers back the multiple,
+//     however large the TVL: a multiple fitted from one peer can never be high
+//     confidence. The head is now 3 high and 7 medium, and the label agrees with
+//     the risks listed under it.
+//   coverage: unchanged — every rankable pre-token protocol, 198 rows, including
+//     the 20 above the floor the watchlist leaves out. Staking products and
+//     versioned pools stay out by the watchlist's own rule, applied to every
+//     protocol.
 //
-//   implied = round(tvl_usd x category_multiple x (1 + relative_growth/100 x 0.8)
+//   implied = round(tvl_usd x category_multiple x (1 + relative_growth/100 x 1.0)
 //                   x launch_window x chain_factor)
-//   chain factor = 1 + 0.02 per chain beyond the first, capped at 1.10 (reach, not size)
+//   chain factor = min(1.20, 1 + 0.04 x log2(chains))
 //
 // No protocol name is ever special-cased: the same function scores every row, and the page
 // recomputes each row from the same figures, so the board and the page are visibly one arithmetic.
@@ -87,13 +102,17 @@ export interface ModelConstants {
   shrink_pseudo: number;
   multiple_floor: number;
   multiple_cap: number;
-  chain_step: number;
-  chain_cap: number;
+  /** Step of the log-scale chain factor: 1 + chain_log_step x log2(chains). */
+  chain_log_step: number;
+  /** Cap of the log-scale chain factor. */
+  chain_log_cap: number;
   unknown_age_window: number;
   /** Age in days where the launch window peaks. */
   age_peak_days: number;
-  /** Width of the launch window in log-age. */
-  age_sigma_log: number;
+  /** Width of the launch window in log-age, on the young side of the peak. */
+  age_sigma_young: number;
+  /** Width of the launch window in log-age, on the old side of the peak. */
+  age_sigma_old: number;
   /** Floor of the launch window: the least any age scores. */
   window_floor: number;
   /** Live market-cap/TVL ratios are winsorized to this range before any mean is taken. */
@@ -102,24 +121,25 @@ export interface ModelConstants {
 }
 
 export const MODEL: ModelConstants = {
-  growth_weight: 0.8,
-  growth_floor: -40,
-  growth_cap: 60,
-  shrink_pseudo: 8,
+  growth_weight: 1.0,
+  growth_floor: -50,
+  growth_cap: 80,
+  shrink_pseudo: 5,
   multiple_floor: 0.03,
   multiple_cap: 0.6,
-  chain_step: 0.02,
-  chain_cap: 1.1,
+  chain_log_step: 0.04,
+  chain_log_cap: 1.2,
   unknown_age_window: 0.85,
   age_peak_days: 730,
-  age_sigma_log: 1.2,
+  age_sigma_young: 1.6,
+  age_sigma_old: 0.9,
   window_floor: 0.85,
   ratio_floor: 0.01,
-  ratio_cap: 1.0,
+  ratio_cap: 1.5,
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-4';
+export const MODEL_VERSION = 'radar-5';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -260,15 +280,32 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
 }
 
 /** The launch-window factor for an age in days (null: unknown age). A smooth curve in
- *  log-age: it rises from 0.85 for a protocol listed days ago to 1.00 at two years, then
- *  falls back toward 0.85 for one listed many years ago with no token yet. No cliffs:
- *  two protocols a day apart in age score within a fraction of a per cent of each other,
- *  and age spans only 0.85-1.00, so it breaks ties instead of deciding the board. */
+ *  log-age, asymmetric: it rises from 0.88 for a protocol listed 45 days ago to 1.00 at
+ *  two years, then falls back toward 0.85 for one listed many years ago with no token
+ *  yet (0.94 at 1,845 days, 0.89 at 3,000). The young side is wide (sigma 1.6) because
+ *  a young protocol with real TVL is the early find the radar exists for; the old side
+ *  is narrow (sigma 0.9) because a protocol listed five years ago with no token has
+ *  had its chance. No cliffs: two protocols a day apart in age score within a fraction
+ *  of a per cent of each other. */
 export function launchWindow(age: number | null): number {
   if (age === null) return MODEL.unknown_age_window;
   const d = Math.log(Math.max(1, age)) - Math.log(MODEL.age_peak_days);
-  const w = MODEL.window_floor + (1 - MODEL.window_floor) * Math.exp(-(d * d) / (2 * MODEL.age_sigma_log * MODEL.age_sigma_log));
+  const sigma = age < MODEL.age_peak_days ? MODEL.age_sigma_young : MODEL.age_sigma_old;
+  const w = MODEL.window_floor + (1 - MODEL.window_floor) * Math.exp(-(d * d) / (2 * sigma * sigma));
   return Math.round(w * 1e4) / 1e4;
+}
+
+/** The chain factor for a protocol on `n` chains: reach grows with the log of the
+ *  chain count, with diminishing returns, and never saturates at six chains the way
+ *  a per-chain step did (one chain scores 1.00, six 1.10, eleven 1.14, forty-five
+ *  1.20). */
+export function chainFactorFor(n: number, model: ModelConstants = MODEL): number {
+  return Math.min(model.chain_log_cap, 1 + model.chain_log_step * Math.log2(Math.max(1, n)));
+}
+
+/** The chain factor under the model's own constants. */
+export function chainFactor(n: number): number {
+  return chainFactorFor(n, MODEL);
 }
 
 /** The median of a sorted number list, or null when it is empty. */
@@ -278,10 +315,11 @@ function medianOf(sorted: number[]): number | null {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** A live market-cap/TVL ratio, winsorized: the live ratios run from 0.01x to 69x,
- *  so a 3.0 cap still lets the tail in; at 1.0 no live protocol is credited with more
- *  than $1 of market cap per $1 of TVL, and the floor keeps a near-zero stub from
- *  dragging a category's geometric mean to nothing. */
+/** A live market-cap/TVL ratio, winsorized: the live ratios run from 0.01x to 400x,
+ *  so a cap is what keeps one tiny protocol's ratio from setting a category. The
+ *  cap sits at the 80th percentile of live ratios (1.5x): no live protocol is
+ *  credited with more than $1.50 of market cap per $1 of TVL, and the floor keeps
+ *  a near-zero stub from dragging a category's geometric mean to nothing. */
 function winsorizeRatio(ratio: number): number {
   return Math.min(MODEL.ratio_cap, Math.max(MODEL.ratio_floor, ratio));
 }
@@ -298,11 +336,12 @@ export function marketMedianGrowth(snapshot: Snapshot): number {
 
 /** Every category's fitted multiple, from the snapshot's own live protocols.
  *  In log space throughout: the multiple is the shrunken geometric mean of the
- *  category's live peers, log(multiple) = (sum of log peer ratios + 8 x log of the
- *  market's geometric mean) / (peers + 8). A median of two peers is their mean, so
- *  one 3.0x peer and one 0.065x peer used to set a 1.53x median; a geometric mean
- *  in log space cannot be pulled that way, and 8 pseudo-observations pull a thin
- *  peer set most of the way to the market. */
+ *  category's live peers, log(multiple) = (sum of log peer ratios + 5 x log of the
+ *  market's geometric mean) / (peers + 5). Five pseudo-observations, not eight:
+ *  one peer now carries a sixth of the weight, so a category's own evidence
+ *  moves its multiple instead of the prior deciding it — radar-4's 8 pseudo-
+ *  observations, together with its 1.0 cap, gave seven single-peer categories
+ *  the identical multiple 0.2163x, which is the prior talking, not the peers. */
 export function categoryMultiples(snapshot: Snapshot): { overall: number; table: CategoryMultiple[] } {
   const live = snapshot.protocols.filter(
     (p) => p.mcap_usd !== null && p.gecko_id !== null && p.symbol !== null && p.mcap_usd > 0 && p.tvl_usd > 0,
@@ -348,7 +387,7 @@ export function impliedValue(
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
   const growthMult = 1 + (growthPct / 100) * model.growth_weight;
   const window = launchWindow(age);
-  const chainFactor = Math.min(model.chain_cap, 1 + model.chain_step * Math.max(0, Math.min(5, protocol.chains.length - 1)));
+  const chainFactor = chainFactorFor(protocol.chains.length, model);
   const multiple = multiples.get(protocol.category ?? 'Other') ?? overall;
   const implied = Math.max(1, Math.round(protocol.tvl_usd * multiple * growthMult * window * chainFactor));
   return { implied, growthPct: Math.round(growthPct * 100) / 100, growthMult: round4(growthMult), window, chainFactor: round4(chainFactor), multiple, age };
@@ -383,9 +422,12 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
 
 /** One row's confidence, from five facts the snapshot actually records: known age,
  *  known growth, more than one chain, at least $100M of TVL, and a category with at
- *  least 3 live peers to fit the multiple from. radar-2 scored 3 of 4 and called
- *  almost every top row high; radar-3 needs 4 of 5 for high, so the label means
- *  something again. */
+ *  least 3 live peers to fit the multiple from. radar-5 adds one rule radar-4
+ *  lacked: a multiple fitted from fewer than 3 live peers can never be high
+ *  confidence, however large the TVL — radar-4's top three rows wore "high
+ *  confidence" in the same screen that said "only 1 live peer back this multiple,
+ *  treat it as a rough guide, not a price," and the label contradicted the evidence
+ *  under it. */
 function confidenceOf(p: SnapshotProtocol, age: number | null, nLive: number): 'high' | 'medium' | 'low' {
   let score = 0;
   if (age !== null) score++;
@@ -393,7 +435,7 @@ function confidenceOf(p: SnapshotProtocol, age: number | null, nLive: number): '
   if (p.chains.length > 1) score++;
   if (p.tvl_usd >= 100_000_000) score++;
   if (nLive >= 3) score++;
-  if (score >= 4) return 'high';
+  if (score >= 4 && nLive >= 3) return 'high';
   if (score >= 2) return 'medium';
   return 'low';
 }
@@ -509,20 +551,38 @@ function holdDaysFor(age: number | null): number {
   return 30;
 }
 
-/** The category's one action, in the words a farmer can follow. */
+/** The category's one action, in the words a farmer can follow. Every category the
+ *  board carries has its own branch: radar-4 left 22 rows on a generic "deposit
+ *  USDC into NAME" step, including Basis Trading, CeDeFi, Farm, Liquidity Manager
+ *  and Anchor BTC rows in the top 75, so their plans read as templates, not plans. */
 function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
   if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares; the vault's own allocation page names which strategy the deposit funds.`;
   if (c.includes('collateral')) return `Supply $${capital} of USDC as collateral to ${name} on ${chain}, then borrow a small amount against it so the position counts as active collateral, not a idle deposit.`;
   if (c.includes('lend') || c.includes('cdp')) return `Supply $${capital} of USDC to ${name} on ${chain}, then borrow a small amount against it so the position counts as active lending.`;
+  if (c.includes('basis')) return `Open a $${capital} basis position on ${name} on ${chain}: buy the spot asset the protocol hedges and short the same amount on its perp leg, so the position earns the funding spread instead of price moves.`;
   if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain}, in the pair the pool itself advertises, and keep the position open.`;
   if (c.includes('rwa')) return `Mint $${capital} of ${name}'s yield asset on ${chain} and hold it; the mint itself is the qualifying action for most RWA points.`;
   if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt token in the same wallet.`;
+  if (c.includes('interest rate')) return `Deposit $${capital} of USDC into ${name}'s fixed-rate vault on ${chain} and hold to the maturity the vault names.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge, then close it after the position is recorded.`;
   if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name} on an outcome you have actually read.`;
   if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain} and keep it in the protocol, not in a wallet.`;
   if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy for the full cover period.`;
+  if (c.includes('cedefi')) return `Deposit $${capital} of USDC into ${name}'s CeDeFi vault on ${chain}, which routes the funds to the exchange strategies the vault lists, and keep the vault receipt.`;
+  if (c.includes('liquidity manager')) return `Deposit $${capital} of USDC into ${name}'s managed liquidity vault on ${chain} and let it place the range; check the vault's own page for the pair it manages.`;
+  if (c.includes('anchor') || c.includes('btc') || c.includes('bitcoin')) return `Deposit $${capital} of wrapped BTC into ${name} on ${chain} to earn its BTC yield, and keep the receipt token in the same wallet.`;
+  if (c.includes('farm')) return `Deposit $${capital} of USDC into ${name}'s farm on ${chain}, stake the farm token it issues, and keep the stake for the full season.`;
+  if (c.includes('governance') || c.includes('incentive')) return `Stake $${capital} of USDC through ${name} on ${chain} and vote in its next governance poll, so the wallet both stakes and votes.`;
+  if (c.includes('card')) return `Load $${capital} of USDC onto ${name}'s card on ${chain} and spend a small amount on a real purchase, then leave the balance on the card.`;
+  if (c.includes('otc')) return `Place a $${capital} OTC quote request with ${name} on ${chain} and settle one trade through its desk, instead of swapping on an exchange.`;
+  if (c.includes('index')) return `Buy $${capital} of ${name}'s index token on ${chain} and hold it; the index itself is the position.`;
+  if (c.includes('launchpad')) return `Stake $${capital} of USDC in ${name}'s launchpad on ${chain} to qualify for its next sale, and join the sale when it opens.`;
+  if (c.includes('synthetic')) return `Mint $${capital} of the synthetic asset ${name} issues on ${chain} against USDC collateral and hold the synthetic, not the collateral.`;
+  if (c.includes('option')) return `Buy $${capital} of options cover on ${name} on ${chain}, one expiry out, and hold it to expiry instead of flipping it.`;
+  if (c.includes('reserve')) return `Deposit $${capital} of USDC into ${name}'s reserve on ${chain} and hold the reserve receipt for the full period.`;
+  if (c.includes('uncollateralized')) return `Lend $${capital} of USDC through ${name} on ${chain} to a borrower the protocol has scored, and keep the loan receipt until it repays.`;
   if (c.includes('chain')) return `Bridge $${capital} of USDC to ${name} and use it in one of the chain's own apps, so the activity is on this chain.`;
   if (c.includes('payment')) return `Pay $${capital} through ${name} on ${chain} for a real invoice or transfer, then leave the change in the protocol's own balance.`;
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
@@ -533,10 +593,22 @@ function weeklyFor(p: SnapshotProtocol, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Check the vault's allocation each week and move a little between ${p.name}'s vaults when a new one opens.`;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Repay a little and borrow again each week, and vote in one governance poll when ${p.name} opens one.`;
+  if (c.includes('basis')) return `Rebalance the ${p.name} basis position each week so the spot leg and the perp leg stay the same size, and collect the funding spread.`;
   if (c.includes('dex') || c.includes('yield')) return `Swap a small amount through ${p.name} on ${chain} each week and add to the pool when its range drifts.`;
   if (c.includes('rwa')) return `Reinvest the yield ${p.name} pays each week instead of withdrawing it, and keep the receipt.`;
   if (c.includes('staking') || c.includes('restak')) return `Claim the staking rewards ${p.name} pays each week and restake them in the same wallet.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Open and close one small position a week on ${p.name}, never larger than the margin you already deposited.`;
+  if (c.includes('cedefi')) return `Check ${p.name}'s CeDeFi vault allocation each week and move a little to the strategy the vault lists as newest.`;
+  if (c.includes('liquidity manager')) return `Check ${p.name}'s managed range each week and let the vault rebalance it when the price moves out of range.`;
+  if (c.includes('anchor') || c.includes('btc') || c.includes('bitcoin')) return `Claim the BTC yield ${p.name} pays each week and add it to the same deposit.`;
+  if (c.includes('farm')) return `Harvest the ${p.name} farm rewards each week and stake them again instead of selling them.`;
+  if (c.includes('governance') || c.includes('incentive')) return `Vote in one ${p.name} governance poll each week and claim the voting incentives it pays.`;
+  if (c.includes('card')) return `Spend a small amount on the ${p.name} card each week so the account shows regular use.`;
+  if (c.includes('otc')) return `Request one small OTC quote a week from ${p.name} and settle it when the spread beats the exchange price.`;
+  if (c.includes('index')) return `Rebalance the ${p.name} index holding each week toward the weights the index itself publishes.`;
+  if (c.includes('launchpad')) return `Check ${p.name}'s launchpad each week for a new sale and stake for it while the window is open.`;
+  if (c.includes('synthetic')) return `Top up the collateral behind the ${p.name} synthetic each week so its ratio stays above the mint minimum.`;
+  if (c.includes('option')) return `Roll the ${p.name} options cover each week to the next expiry instead of letting it lapse.`;
   return `Make one qualifying action each week on ${p.name}, such as a deposit, a swap or a vote.`;
 }
 
@@ -549,12 +621,24 @@ function deepenFor(p: SnapshotProtocol, capital: number, chain: string): string 
   const half = Math.max(25, Math.round(capital / 2));
   if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit $${half} into a second ${name} vault on ${chain}, one with a different strategy, so the farm holds two vault shares instead of one.`;
   if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Borrow $${half} against the supply on ${name}, swap it for the chain's staking asset, and supply that too, so the wallet both lends and borrows.`;
+  if (c.includes('basis')) return `Open a second $${half} basis position on ${name} on ${chain} on a different underlying from the first, so the farm earns two funding spreads.`;
   if (c.includes('dex') || c.includes('yield')) return `Provide $${half} of liquidity to a second pool on ${name} on ${chain}, in a different pair from the first position.`;
   if (c.includes('rwa')) return `Mint $${half} of a second ${name} yield asset on ${chain}, one with a different maturity, and hold both receipts.`;
   if (c.includes('staking') || c.includes('restak')) return `Delegate $${half} to a second validator through ${name} on ${chain}, so the stake is not all with one operator.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Open a second, opposite-direction hedge of $${half} on ${name} so the account shows two-sided activity.`;
   if (c.includes('prediction')) return `Place a second $${half} position on ${name} on a different market from the first one.`;
   if (c.includes('stable')) return `Deposit $${half} of the stable asset into ${name}'s savings vault on ${chain}, separate from the mint.`;
+  if (c.includes('cedefi')) return `Deposit $${half} into a second ${name} CeDeFi strategy on ${chain}, one the vault lists separately from the first.`;
+  if (c.includes('liquidity manager')) return `Deposit $${half} into a second ${name} managed vault on ${chain}, in a different pair from the first.`;
+  if (c.includes('anchor') || c.includes('btc') || c.includes('bitcoin')) return `Deposit $${half} of wrapped BTC into a second ${name} yield product on ${chain}, one with a different lock-up from the first.`;
+  if (c.includes('farm')) return `Stake $${half} in a second ${name} farm pool on ${chain}, one with a different reward token from the first.`;
+  if (c.includes('governance') || c.includes('incentive')) return `Delegate $${half} of voting power to a second ${name} delegate on ${chain}, so the wallet votes through two delegates.`;
+  if (c.includes('card')) return `Load $${half} onto a second ${name} card on ${chain} and spend from it once, so two cards show activity.`;
+  if (c.includes('otc')) return `Settle a second $${half} OTC trade with ${name} on ${chain} on a different asset from the first.`;
+  if (c.includes('index')) return `Buy $${half} of a second ${name} index on ${chain}, one tracking a different basket from the first.`;
+  if (c.includes('launchpad')) return `Stake $${half} for a second ${name} launchpad sale on ${chain}, one in a different project from the first.`;
+  if (c.includes('synthetic')) return `Mint $${half} of a second synthetic on ${name} on ${chain}, one tracking a different asset from the first.`;
+  if (c.includes('option')) return `Buy $${half} of options cover on ${name} on ${chain} at a different strike from the first position.`;
   return `Make a second $${half} deposit into ${name} on ${chain} through a different action from the first, such as a swap or a stake.`;
 }
 
@@ -577,11 +661,14 @@ function unwindFor(p: SnapshotProtocol, chain: string): string {
  * A protocol's farm plan: eight steps, each an action with a cost and a time, and
  * every one of them specific to this protocol's category, chains, TVL and age.
  * radar-2's plan spent three of its eight steps on boilerplate every row shared
- * (a fresh wallet, a scam warning, a log); radar-3 keeps the fresh-wallet setup as
- * step 1 and spends the rest on the farm itself: the core position, a second
+ * (a fresh wallet, a scam warning, a log); radar-3 kept the fresh-wallet setup as
+ * step 1 and spent the rest on the farm itself: the core position, a second
  * position, a weekly action, the hold, a second distinct action, a points check
- * and the exit. The plan is derived from the protocol's own record (category,
- * chains, TVL, age), never from a hand-written list of names.
+ * and the exit. radar-5 gives every category on the board its own core, weekly
+ * and deepen action — Basis Trading, CeDeFi, Farm, Liquidity Manager, Anchor BTC,
+ * Governance Incentives, Crypto Card, OTC and the rest no longer fall back to a
+ * generic "deposit USDC" step. The plan is derived from the protocol's own record
+ * (category, chains, TVL, age), never from a hand-written list of names.
  */
 /** How to scale the position after the first snapshot: add capital and rebalance,
  *  a different action from both the core position and the deepen step. Sized to the
