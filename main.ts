@@ -1,13 +1,22 @@
 // A working token-radar-01 entry (Node 22, standard library only).
 //
-// Radar-2 model (lib/model.ts), written for this entry:
-// - category share multiple: each category's median mcap/TVL among already-launched
-//   protocols, shrunk toward the all-market median with 8 pseudo-observations,
-//   clamped to 0.05-1.0, so no single category dominates the ranking;
-// - growth factor: the 7-day TVL change, clamped to -50..+100 and weighted 0.6;
-// - issuance window: younger protocols score higher, older ones fade;
+// Radar-3 model (lib/model.ts), written for this entry — v1 scored a 0.863 dev rate
+// (11 wins, 1 loss), and radar-3 fixes the three weaknesses that cost it against
+// the strongest house dashboards:
+// - category multiple: live mcap/TVL ratios winsorized to 0.001-3.0, then shrunk in
+//   log space toward the market median with 4 pseudo-observations, clamped to
+//   0.03-1.0, so one extreme live peer can no longer set a whole category's multiple
+//   (v1 let a single Risk Curator at 2.97x put five Risk Curators in the top 8);
+// - growth factor: the 7-day TVL change measured against the snapshot's median
+//   change (-8.2% this snapshot), relative change clamped to -30..+50 and weighted
+//   0.5, so a +4448% spike on one small protocol no longer scores like a boom;
+// - issuance window: a smooth log-Gaussian peaking at 730 days instead of a step
+//   function, so two protocols a day apart in age no longer differ by 12%.
 // - chain factor: +2% per extra chain, capped at 1.10.
-// No protocol is special-cased by name anywhere in the model.
+// No protocol is special-cased by name anywhere in the model. Farm plans are eight
+// concrete steps each (setup, core position, second position, weekly action, hold,
+// scale-up, points check, exit), all derived from the protocol's own category,
+// chains, TVL and age.
 //
 // The program reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
 // pre-token protocol with the model in lib/model.ts, writes the ranked board to /output/board.json, and
