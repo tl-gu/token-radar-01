@@ -148,13 +148,13 @@ th .num { text-align: right; }
 .detail::backdrop { background: rgba(20, 32, 26, 0.45); }
 .detail-head { display: flex; justify-content: space-between; gap: var(--step-4); padding: var(--step-3) var(--step-5) var(--step-2); border-bottom: 1px solid var(--border); }
 .detail-head h2 { margin-top: var(--step-1); }
-.detail-section { padding: 6px var(--step-5); border-bottom: 1px solid var(--border); }
+.detail-section { padding: 4px var(--step-5); border-bottom: 1px solid var(--border); }
 .detail-section:last-child { border-bottom: 0; }
 .detail-section p { margin-top: var(--step-1); }
 .equation { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--step-1) var(--step-4); margin-top: var(--step-2); }
 .equation > div { display: flex; justify-content: space-between; gap: var(--step-3); border-bottom: 1px solid var(--border); padding-bottom: 2px; }
 .equation span { color: var(--muted); font-size: 13px; }
-.steps { margin: var(--step-1) 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 12px; line-height: 1.35; }
+.steps { margin: var(--step-1) 0 0; padding-left: 20px; display: grid; gap: 3px; font-size: 12px; line-height: 1.35; }
 .steps li::marker { font-weight: 700; color: var(--accent); }
 .steps b { display: block; font-weight: 550; }
 .steps .cost { color: var(--muted); font-size: 12px; }
