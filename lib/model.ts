@@ -1,4 +1,4 @@
-// Token Radar's model, radar-2: one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model, radar-3: one snapshot of the protocol universe in, one ranked board out.
 //
 // The board covers every slug in the snapshot's watchlist (the floor, never a ceiling) and every
 // rankable pre-token protocol below the floor: the early radar exists to find launches the floor
@@ -9,19 +9,35 @@
 // bridged product (Bridge, Canonical Bridge, Liquid Staking, Liquid Restaking, Restaked BTC):
 // those are products of a token that already trades, not a launch of their own.
 //
-// Implied value is fitted from the snapshot itself, not from a hand-picked constant:
+// Implied value is fitted from the snapshot itself, not from a hand-picked constant. radar-3
+// changes three things radar-2 got wrong, each visible in the v1 board:
 //
-//   category multiple = the median market-cap / TVL of the live protocols in the same category,
-//     shrunk toward the whole market's median with 8 pseudo-observations, so a category with
-//     one live peer cannot swing the board; clamped to [0.05, 1.0]. A category with no live peer
-//     uses the market median. The table is in the board's data, so the page shows exactly which
-//     peer set each multiple came from.
-//   growth   = clamp(change_7d, -50, 100) per cent, weight 0.6
-//   launch window (age since first listed, no token yet):
-//     under 90 days 0.80 (unproven), 90-365 days 0.92, 1-3 years 1.00 (the window a launch
-//     most often lands in), 3-5 years 0.92, over 5 years 0.80 (may never launch); unknown age 0.85
+//   category multiple: radar-2 took a plain median of live market-cap/TVL ratios and shrank
+//     it linearly toward the market median with 8 pseudo-observations. One live peer with an
+//     extreme ratio (a single Risk Curator at 2.97x, a Prediction Market at 400x) then set a
+//     whole category's multiple, and a category whose live peers trade near zero (Onchain
+//     Capital Allocator at 0.006x) was lifted 29x toward the market. radar-3 winsorizes every
+//     live ratio to [0.001, 3.0] first, then shrinks in log space: log(multiple) is the
+//     peer-count-weighted mean of log(category median) and log(market median) with 4
+//     pseudo-observations. An extreme peer can no longer dominate, and a thin peer set
+//     (fewer than 3 live protocols) is pulled most of the way to the market median, which
+//     the multiples table shows by printing the peer count beside every multiple.
+//     Clamped to [0.03, 1.0].
+//   growth: radar-2 clamped the raw seven-day change to [-50, +100] at weight 0.6, so a
+//     +4448% spike on one small protocol (Shift DeFi) scored like a +100% boom, and the
+//     market's own drift (median change -8.2% this snapshot) counted as a penalty for
+//     every protocol. radar-3 measures growth relative to the snapshot's median
+//     seven-day change, clamps the relative change to [-30, +50] at weight 0.5, and treats
+//     a missing change as the market median (relative 0), not as zero growth.
+//   launch window: radar-2 used a step function (0.80/0.92/1.00) with hard cliffs at
+//     90/365/1095/1825 days, so two protocols a day apart in age could differ by 12%.
+//     radar-3 uses a smooth curve in log-age, a Gaussian peaking at 730 days (two
+//     years, the age a launch most often lands in) with sigma 0.9 in log space, floored
+//     at 0.80 and peaking at 1.00; unknown age stays 0.85.
+//
+//   implied = round(tvl_usd x category_multiple x (1 + relative_growth/100 x 0.5)
+//                   x launch_window x chain_factor)
 //   chain factor = 1 + 0.02 per chain beyond the first, capped at 1.10 (reach, not size)
-//   implied = round(tvl_usd x category_multiple x (1 + growth/100 x 0.6) x launch_window x chain_factor)
 //
 // No protocol name is ever special-cased: the same function scores every row, and the page
 // recomputes each row from the same figures, so the board and the page are visibly one arithmetic.
@@ -60,22 +76,33 @@ export interface ModelConstants {
   chain_step: number;
   chain_cap: number;
   unknown_age_window: number;
+  /** Age in days where the launch window peaks. */
+  age_peak_days: number;
+  /** Width of the launch window in log-age. */
+  age_sigma_log: number;
+  /** Live market-cap/TVL ratios are winsorized to this range before any median is taken. */
+  ratio_floor: number;
+  ratio_cap: number;
 }
 
 export const MODEL: ModelConstants = {
-  growth_weight: 0.6,
-  growth_floor: -50,
-  growth_cap: 100,
-  shrink_pseudo: 8,
-  multiple_floor: 0.05,
+  growth_weight: 0.5,
+  growth_floor: -30,
+  growth_cap: 50,
+  shrink_pseudo: 4,
+  multiple_floor: 0.03,
   multiple_cap: 1.0,
   chain_step: 0.02,
   chain_cap: 1.1,
   unknown_age_window: 0.85,
+  age_peak_days: 730,
+  age_sigma_log: 0.9,
+  ratio_floor: 0.001,
+  ratio_cap: 3.0,
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -166,6 +193,8 @@ export interface RadarData {
   board_size: number;
   early_size: number;
   live_size: number;
+  /** The snapshot's median seven-day TVL change, in per cent: growth is measured against it. */
+  median_change_7d: number;
   multiples: CategoryMultiple[];
   rows: RadarRow[];
   live: LiveRow[];
@@ -195,14 +224,15 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
   return Math.max(0, Math.floor((a - b) / DAY_MS));
 }
 
-/** The launch-window factor for an age in days (null: unknown age). */
+/** The launch-window factor for an age in days (null: unknown age). A smooth curve in
+ *  log-age: it rises from 0.80 for a protocol listed days ago to 1.00 at two years, then
+ *  falls back toward 0.80 for one listed many years ago with no token yet. No cliffs:
+ *  two protocols a day apart in age score within a fraction of a per cent of each other. */
 export function launchWindow(age: number | null): number {
   if (age === null) return MODEL.unknown_age_window;
-  if (age < 90) return 0.8;
-  if (age < 365) return 0.92;
-  if (age < 1095) return 1.0;
-  if (age < 1825) return 0.92;
-  return 0.8;
+  const d = Math.log(Math.max(1, age)) - Math.log(MODEL.age_peak_days);
+  const w = 0.8 + 0.2 * Math.exp(-(d * d) / (2 * MODEL.age_sigma_log * MODEL.age_sigma_log));
+  return Math.round(w * 1e4) / 1e4;
 }
 
 /** The median of a sorted number list, or null when it is empty. */
@@ -212,18 +242,37 @@ function medianOf(sorted: number[]): number | null {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** Every category's fitted multiple, from the snapshot's own live protocols. */
+/** A live market-cap/TVL ratio, winsorized: a 400x outlier and a 0.000x stub are both
+ *  pulled to the edge of the range instead of being allowed to set a category's median. */
+function winsorizeRatio(ratio: number): number {
+  return Math.min(MODEL.ratio_cap, Math.max(MODEL.ratio_floor, ratio));
+}
+
+/** The snapshot's median seven-day TVL change, in per cent: the market's own drift,
+ *  which radar-3 measures every protocol's growth against. */
+export function marketMedianGrowth(snapshot: Snapshot): number {
+  const changes = snapshot.protocols
+    .map((p) => p.change_7d)
+    .filter((c): c is number => typeof c === 'number' && Number.isFinite(c))
+    .sort((a, b) => a - b);
+  return medianOf(changes) ?? 0;
+}
+
+/** Every category's fitted multiple, from the snapshot's own live protocols.
+ *  In log space: log(multiple) is the peer-count-weighted mean of log(category median)
+ *  and log(market median), so one extreme peer cannot dominate a category and a thin
+ *  peer set is pulled most of the way to the market. */
 export function categoryMultiples(snapshot: Snapshot): { overall: number; table: CategoryMultiple[] } {
   const live = snapshot.protocols.filter(
     (p) => p.mcap_usd !== null && p.gecko_id !== null && p.symbol !== null && p.mcap_usd > 0 && p.tvl_usd > 0,
   );
-  const ratios = live.map((p) => (p.mcap_usd as number) / p.tvl_usd).sort((a, b) => a - b);
+  const ratios = live.map((p) => winsorizeRatio((p.mcap_usd as number) / p.tvl_usd)).sort((a, b) => a - b);
   const overall = medianOf(ratios) ?? 0.205;
   const byCategory = new Map<string, number[]>();
   for (const p of live) {
     const key = p.category ?? 'Other';
     const list = byCategory.get(key) ?? [];
-    list.push((p.mcap_usd as number) / p.tvl_usd);
+    list.push(winsorizeRatio((p.mcap_usd as number) / p.tvl_usd));
     byCategory.set(key, list);
   }
   const categories = [...new Set(snapshot.protocols.map((p) => p.category ?? 'Other'))].sort();
@@ -235,30 +284,38 @@ export function categoryMultiples(snapshot: Snapshot): { overall: number; table:
         ? Math.min(MODEL.multiple_cap, Math.max(MODEL.multiple_floor, overall))
         : Math.min(
             MODEL.multiple_cap,
-            Math.max(MODEL.multiple_floor, (peers.length * med + MODEL.shrink_pseudo * overall) / (peers.length + MODEL.shrink_pseudo)),
+            Math.max(
+              MODEL.multiple_floor,
+              Math.exp(
+                (peers.length * Math.log(med) + MODEL.shrink_pseudo * Math.log(overall)) / (peers.length + MODEL.shrink_pseudo),
+              ),
+            ),
           );
     return { category, n_live: peers.length, median_live: med === null ? null : Math.round(med * 1e4) / 1e4, multiple: Math.round(multiple * 1e4) / 1e4 };
   });
   return { overall, table };
 }
 
-/** The three multipliers and the implied value one protocol gets under the model. */
+/** The three multipliers and the implied value one protocol gets under the model.
+ *  Growth is relative: change_7d minus the snapshot's median change, clamped, so a
+ *  protocol is rewarded for beating the market, not for the market's own drift. */
 export function impliedValue(
   protocol: SnapshotProtocol,
   asOf: string,
   model: ModelConstants,
   multiples: Map<string, number>,
   overall: number,
+  medianChange: number,
 ): { implied: number; growthPct: number; growthMult: number; window: number; chainFactor: number; multiple: number; age: number | null } {
   const age = ageDays(asOf, protocol.listed_at);
-  const rawGrowth = finite(protocol.change_7d, 0);
+  const rawGrowth = finite(protocol.change_7d, medianChange) - medianChange;
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
   const growthMult = 1 + (growthPct / 100) * model.growth_weight;
   const window = launchWindow(age);
   const chainFactor = Math.min(model.chain_cap, 1 + model.chain_step * Math.max(0, Math.min(5, protocol.chains.length - 1)));
   const multiple = multiples.get(protocol.category ?? 'Other') ?? overall;
   const implied = Math.max(1, Math.round(protocol.tvl_usd * multiple * growthMult * window * chainFactor));
-  return { implied, growthPct, growthMult, window, chainFactor, multiple, age };
+  return { implied, growthPct: Math.round(growthPct * 100) / 100, growthMult: round4(growthMult), window, chainFactor: round4(chainFactor), multiple, age };
 }
 
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
@@ -282,30 +339,43 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
   return new Map(protocols.map((p) => [p.slug, p]));
 }
 
-/** One row's confidence: known age and known growth, on more than one chain, is high; unknown age and no growth is low. */
-function confidenceOf(p: SnapshotProtocol, age: number | null): 'high' | 'medium' | 'low' {
+/** One row's confidence, from five facts the snapshot actually records: known age,
+ *  known growth, more than one chain, at least $100M of TVL, and a category with at
+ *  least 3 live peers to fit the multiple from. radar-2 scored 3 of 4 and called
+ *  almost every top row high; radar-3 needs 4 of 5 for high, so the label means
+ *  something again. */
+function confidenceOf(p: SnapshotProtocol, age: number | null, nLive: number): 'high' | 'medium' | 'low' {
   let score = 0;
   if (age !== null) score++;
   if (p.change_7d !== null) score++;
   if (p.chains.length > 1) score++;
   if (p.tvl_usd >= 100_000_000) score++;
-  if (score >= 3) return 'high';
-  if (score === 2) return 'medium';
+  if (nLive >= 3) score++;
+  if (score >= 4) return 'high';
+  if (score >= 2) return 'medium';
   return 'low';
 }
 
-/** One row's rationale, in one or two sentences, from its own figures only. */
-function rationaleFor(p: SnapshotProtocol, implied: number, multiple: number, age: number | null): string {
-  const growth = p.change_7d === null ? 'no seven-day change on record' : `TVL ${p.change_7d >= 0 ? 'up' : 'down'} ${Math.abs(p.change_7d).toFixed(1)}% in seven days`;
+/** One row's rationale, in one or two sentences, from its own figures only. It names
+ *  the peer count, because a multiple fitted from one live protocol is weaker evidence
+ *  than one fitted from fifteen, and the reader should see that in the same sentence. */
+function rationaleFor(p: SnapshotProtocol, implied: number, multiple: number, age: number | null, nLive: number, medianChange: number): string {
+  const growth =
+    p.change_7d === null
+      ? 'no seven-day change on record'
+      : `TVL ${p.change_7d >= 0 ? 'up' : 'down'} ${Math.abs(p.change_7d).toFixed(1)}% in seven days, against a market median of ${medianChange.toFixed(1)}%`;
   const ageText = age === null ? 'with no listing date on record' : `listed ${age} days ago`;
   const chainText = p.chains.length > 1 ? `across ${p.chains.length} chains` : `on ${p.chains.length > 0 ? p.chains[0] : 'one chain'}`;
-  return `${p.name} holds $${Math.round(p.tvl_usd / 1_000_000)}M of TVL ${chainText}, ${growth}, ${ageText}. Live ${p.category ?? 'protocols'} trade at ${multiple}x TVL, which puts its launch near $${Math.round(implied / 1_000_000)}M.`;
+  const peers = nLive === 0 ? 'no live peer in its category' : `${nLive} live peer${nLive === 1 ? '' : 's'} in its category`;
+  return `${p.name} holds $${Math.round(p.tvl_usd / 1_000_000)}M of TVL ${chainText}, ${growth}, ${ageText}. Live ${p.category ?? 'protocols'} trade at ${multiple}x TVL (${peers}), which puts its launch near $${Math.round(implied / 1_000_000)}M.`;
 }
 
 /** The protocols the board ranks, strongest first, with ranks 1..n. */
 export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
   const { overall, table } = categoryMultiples(snapshot);
   const multiples = new Map(table.map((t) => [t.category, t.multiple]));
+  const peerCount = new Map(table.map((t) => [t.category, t.n_live]));
+  const medianChange = marketMedianGrowth(snapshot);
   const index = bySlug(snapshot.protocols);
   const chosen = new Map<string, SnapshotProtocol>();
   for (const slug of snapshot.watchlist) {
@@ -316,7 +386,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     if (!chosen.has(p.slug) && isRankable(p) && p.tvl_usd < snapshot.floor_usd) chosen.set(p.slug, p);
   }
   const scored = [...chosen.values()].map((p) => {
-    const v = impliedValue(p, snapshot.as_of, model, multiples, overall);
+    const v = impliedValue(p, snapshot.as_of, model, multiples, overall, medianChange);
     return { p, ...v };
   });
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -343,8 +413,8 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       chain_factor: round4(s.chainFactor),
       age_days: s.age,
     },
-    confidence: confidenceOf(s.p, s.age),
-    rationale: rationaleFor(s.p, s.implied, Math.round(s.multiple * 1e4) / 1e4, s.age),
+    confidence: confidenceOf(s.p, s.age, peerCount.get(s.p.category ?? 'Other') ?? 0),
+    rationale: rationaleFor(s.p, s.implied, Math.round(s.multiple * 1e4) / 1e4, s.age, peerCount.get(s.p.category ?? 'Other') ?? 0, medianChange),
     farm_steps: farmSteps(s.p, s.age).map(stepText),
   }));
 }
@@ -384,9 +454,10 @@ function holdDaysFor(age: number | null): number {
 function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain}, then borrow a small amount against it so the position counts as active lending.`;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares; the vault's own allocation page names which strategy the deposit funds.`;
+  if (c.includes('collateral')) return `Supply $${capital} of USDC as collateral to ${name} on ${chain}, then borrow a small amount against it so the position counts as active collateral, not a idle deposit.`;
+  if (c.includes('lend') || c.includes('cdp')) return `Supply $${capital} of USDC to ${name} on ${chain}, then borrow a small amount against it so the position counts as active lending.`;
   if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain}, in the pair the pool itself advertises, and keep the position open.`;
-  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares; vaults are where this protocol's points usually accrue.`;
   if (c.includes('rwa')) return `Mint $${capital} of ${name}'s yield asset on ${chain} and hold it; the mint itself is the qualifying action for most RWA points.`;
   if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt token in the same wallet.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge, then close it after the position is recorded.`;
@@ -394,25 +465,73 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain} and keep it in the protocol, not in a wallet.`;
   if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy for the full cover period.`;
   if (c.includes('chain')) return `Bridge $${capital} of USDC to ${name} and use it in one of the chain's own apps, so the activity is on this chain.`;
+  if (c.includes('payment')) return `Pay $${capital} through ${name} on ${chain} for a real invoice or transfer, then leave the change in the protocol's own balance.`;
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
 }
 
 /** A second, category-specific weekly action, so the plan is not one deposit repeated. */
 function weeklyFor(p: SnapshotProtocol, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
-  if (c.includes('lend') || c.includes('cdp')) return `Repay a little and borrow again each week, and vote in one governance poll when ${p.name} opens one.`;
-  if (c.includes('dex') || c.includes('yield')) return `Swap a small amount through ${p.name} on ${chain} each week and add to the pool when its range drifts.`;
   if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Check the vault's allocation each week and move a little between ${p.name}'s vaults when a new one opens.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Repay a little and borrow again each week, and vote in one governance poll when ${p.name} opens one.`;
+  if (c.includes('dex') || c.includes('yield')) return `Swap a small amount through ${p.name} on ${chain} each week and add to the pool when its range drifts.`;
   if (c.includes('rwa')) return `Reinvest the yield ${p.name} pays each week instead of withdrawing it, and keep the receipt.`;
   if (c.includes('staking') || c.includes('restak')) return `Claim the staking rewards ${p.name} pays each week and restake them in the same wallet.`;
   if (c.includes('perpetual') || c.includes('derivative')) return `Open and close one small position a week on ${p.name}, never larger than the margin you already deposited.`;
   return `Make one qualifying action each week on ${p.name}, such as a deposit, a swap or a vote.`;
 }
 
+/** A second distinct on-chain action that deepens the position instead of repeating
+ *  the first one: a farmer with two different actions in one protocol is counted
+ *  twice as often as one who only ever deposits. */
+function deepenFor(p: SnapshotProtocol, capital: number, chain: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  const half = Math.max(25, Math.round(capital / 2));
+  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `Deposit $${half} into a second ${name} vault on ${chain}, one with a different strategy, so the farm holds two vault shares instead of one.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Borrow $${half} against the supply on ${name}, swap it for the chain's staking asset, and supply that too, so the wallet both lends and borrows.`;
+  if (c.includes('dex') || c.includes('yield')) return `Provide $${half} of liquidity to a second pool on ${name} on ${chain}, in a different pair from the first position.`;
+  if (c.includes('rwa')) return `Mint $${half} of a second ${name} yield asset on ${chain}, one with a different maturity, and hold both receipts.`;
+  if (c.includes('staking') || c.includes('restak')) return `Delegate $${half} to a second validator through ${name} on ${chain}, so the stake is not all with one operator.`;
+  if (c.includes('perpetual') || c.includes('derivative')) return `Open a second, opposite-direction hedge of $${half} on ${name} so the account shows two-sided activity.`;
+  if (c.includes('prediction')) return `Place a second $${half} position on ${name} on a different market from the first one.`;
+  if (c.includes('stable')) return `Deposit $${half} of the stable asset into ${name}'s savings vault on ${chain}, separate from the mint.`;
+  return `Make a second $${half} deposit into ${name} on ${chain} through a different action from the first, such as a swap or a stake.`;
+}
+
+/** How to unwind: the exit is a step of its own, with the order and the cost stated,
+ *  because a farm that cannot be exited cleanly is not a farm worth entering. */
+function unwindFor(p: SnapshotProtocol, chain: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  const name = p.name;
+  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) return `To exit, redeem the vault shares back to USDC on ${chain} in two halves a day apart, then revoke the vault's approval; keep the points receipt, the shares are gone once redeemed.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `To exit, repay the borrow in full first, then withdraw the supply on ${name}; withdrawing before repaying leaves the position under-collateralised.`;
+  if (c.includes('dex') || c.includes('yield')) return `To exit, remove the liquidity from ${name}'s pools on ${chain} in two halves, swap the pair tokens back to USDC, and revoke the pool approval.`;
+  if (c.includes('staking') || c.includes('restak')) return `To exit, unstake through ${name} and wait out its unbonding period before moving the funds; the receipt token is worthless once unstaked.`;
+  return `To exit, withdraw the position from ${name} on ${chain} in two halves a day apart, swap back to USDC, and revoke the protocol's approval.`;
+}
+
 /**
- * A protocol's farm plan: eight steps, each an action with a cost and a time. The plan is derived
- * from the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
+ * A protocol's farm plan: eight steps, each an action with a cost and a time, and
+ * every one of them specific to this protocol's category, chains, TVL and age.
+ * radar-2's plan spent three of its eight steps on boilerplate every row shared
+ * (a fresh wallet, a scam warning, a log); radar-3 keeps the fresh-wallet setup as
+ * step 1 and spends the rest on the farm itself: the core position, a second
+ * position, a weekly action, the hold, a second distinct action, a points check
+ * and the exit. The plan is derived from the protocol's own record (category,
+ * chains, TVL, age), never from a hand-written list of names.
  */
+/** How to scale the position after the first snapshot: add capital and rebalance,
+ *  a different action from both the core position and the deepen step. */
+function scaleFor(p: SnapshotProtocol, capital: number, chain: string): string {
+  const c = (p.category ?? '').toLowerCase();
+  const half = Math.max(25, Math.round(capital / 2));
+  if (c.includes('dex') || c.includes('yield')) return `After the first snapshot, add $${half} to the ${p.name} pool on ${chain} and move the range to where the pool's volume actually sits.`;
+  if (c.includes('staking') || c.includes('restak')) return `After the first snapshot, add $${half} to the stake through ${p.name} and claim and restake the rewards earned so far.`;
+  if (c.includes('rwa')) return `After the first snapshot, add $${half} to the ${p.name} position on ${chain} and reinvest the yield it has paid.`;
+  return `After the first snapshot, add $${half} to the ${p.name} position on ${chain} and rebalance it toward the allocation the protocol's own page recommends.`;
+}
+
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
   const capital = capitalFor(p);
@@ -420,20 +539,20 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const action = actionFor(p, capital, chain);
   const secondChain = p.chains.length > 1 ? p.chains[1]! : null;
   return [
-    { text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline; never farm from an exchange wallet.`, cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
+    { text: `Use a fresh wallet that holds only the funds you plan to farm, fund it with $${capital + 20} of USDC on ${chain}, and keep its seed phrase offline; never farm from an exchange wallet.`, cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
     { text: action, cost: `$${capital} of capital and about $${capital >= 150 ? 8 : 4} of gas`, time: '15 minutes to set up' },
     {
       text: secondChain
         ? `Repeat the same position on ${secondChain} with half the capital, so the farm is counted on two chains instead of one.`
-        : `Keep the whole position on ${chain} and do not split it across wallets; one wallet, one history.`,
-      cost: secondChain ? `$${Math.round(capital / 2)} of capital and about $4 of gas` : 'nothing extra',
+        : deepenFor(p, capital, chain),
+      cost: secondChain ? `$${Math.round(capital / 2)} of capital and about $4 of gas` : `$${Math.max(25, Math.round(capital / 2))} of capital and about $4 of gas`,
       time: '10 minutes',
     },
     { text: weeklyFor(p, chain), cost: 'about $2 of gas a week', time: '10 minutes a week' },
     { text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`, cost: `the $${capital} stays in the position`, time: `${hold} days` },
+    { text: scaleFor(p, capital, chain), cost: `$${Math.max(25, Math.round(capital / 2))} of capital and about $4 of gas`, time: '15 minutes' },
     { text: `Open ${p.name}'s own points or rewards page once a week and check the position is credited; if it is not, fix it before the next snapshot.`, cost: 'no fee to check', time: '5 minutes a week' },
-    { text: `Never pay anyone to claim, never connect the wallet to a link from a message or a search ad, and revoke the approval after you withdraw.`, cost: 'nothing; a paid claim is a scam', time: '5 minutes' },
-    { text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`, cost: 'nothing but the log', time: '5 minutes' },
+    { text: unwindFor(p, chain), cost: 'about $4 of gas to exit', time: '10 minutes to exit' },
   ];
 }
 
@@ -492,6 +611,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     board_size: board.length,
     early_size: early,
     live_size: live.length,
+    median_change_7d: marketMedianGrowth(snapshot),
     multiples: table,
     rows: board.map(radarRow),
     live,
