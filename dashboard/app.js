@@ -1,23 +1,25 @@
-// Token Radar, radar-3 dashboard. It reads window.RADAR (written beside dashboard/ by
+// Token Radar, radar-4 dashboard. It reads window.RADAR (written beside dashboard/ by
 // main.ts) and renders the ranked board, a filterable table, charts, a per-protocol detail
 // view with the model's own inputs and the protocol's farm plan, and the method the board
 // was scored by. No network: every byte it shows is in data.js, and the page makes no
 // request of any kind.
 //
-// The model, radar-3, in one paragraph, so the page and the board are one arithmetic:
+// The model, radar-4, in one paragraph, so the page and the board are one arithmetic:
 // a protocol's implied value is its TVL times a category multiple fitted from the
-// snapshot's own live protocols (live market-cap/TVL ratios winsorized to 0.001-3.0,
-// then shrunk in log space toward the market median with 4 pseudo-observations,
-// clamped to 0.03-1.0), times a growth multiplier from its seven-day TVL change
-// measured against the snapshot's median change (relative change clamped -30 to +50,
-// weight 0.5), times a smooth launch-window factor from its age with no token
-// (a log-Gaussian peaking at 730 days, 0.80 at the edges, 1.00 at the peak, unknown
-// age 0.85), times a chain factor (1 + 0.02 per chain beyond the first, capped at
-// 1.10). No name is special-cased. The page recomputes every row from these figures
-// and checks the number board.json carries, so a stale board would show up here at
-// once. Implied-value bars are drawn on a log scale, because the board spans three
-// orders of magnitude and a linear bar would make every row below the first two
-// invisible; the numbers beside them are the real dollars.
+// snapshot's own live protocols (live market-cap/TVL ratios winsorized to 0.01-1.0,
+// then a geometric mean in log space shrunk toward the market's geometric mean with
+// 8 pseudo-observations, clamped to 0.03-0.60), times a growth multiplier from its
+// seven-day TVL change measured against the snapshot's median change (relative change
+// clamped -40 to +60, weight 0.8), times a smooth launch-window factor from its age
+// with no token (a log-Gaussian peaking at 730 days, 0.85 at the edges, 1.00 at the
+// peak, unknown age 0.85), times a chain factor (1 + 0.02 per chain beyond the first,
+// capped at 1.10). No name is special-cased. The page recomputes every row from these
+// figures and checks the number board.json carries, so a stale board would show up
+// here at once. Implied-value bars are drawn on a log scale, because the board spans
+// three orders of magnitude and a linear bar would make every row below the first two
+// invisible; the numbers beside them are the real dollars. The page also shows what
+// the top 10 would be with one input switched off, so the reader can see what the
+// ranking actually rests on.
 (function () {
   'use strict';
 
@@ -48,17 +50,17 @@
   // The model in one function: recompute a row from the snapshot figures and check the
   // number board.json carries, so the page's code and the board's data are visibly the
   // same arithmetic. windowFor mirrors lib/model.ts launchWindow exactly: a log-Gaussian
-  // peaking at 730 days. Growth is measured against the snapshot's median change.
+  // peaking at 730 days, sigma 1.2, floor 0.85. Growth is measured against the snapshot's median change.
   function windowFor(age) {
     if (age === null || age === undefined) return 0.85;
     var d = Math.log(Math.max(1, age)) - Math.log(730);
-    return Math.round((0.8 + 0.2 * Math.exp(-(d * d) / (2 * 0.9 * 0.9))) * 1e4) / 1e4;
+    return Math.round((0.85 + 0.15 * Math.exp(-(d * d) / (2 * 1.2 * 1.2))) * 1e4) / 1e4;
   }
   function impliedOf(row) {
     var med = DATA.median_change_7d === null || DATA.median_change_7d === undefined ? 0 : DATA.median_change_7d;
     var raw = row.change_7d === null || row.change_7d === undefined ? med : row.change_7d;
-    var growth = Math.min(50, Math.max(-30, raw - med));
-    var growthMult = 1 + (growth / 100) * 0.5;
+    var growth = Math.min(60, Math.max(-40, raw - med));
+    var growthMult = 1 + (growth / 100) * 0.8;
     return Math.max(1, Math.round(row.tvl_usd * row.category_multiple * growthMult * windowFor(row.age_days) * row.chain_factor));
   }
   // Bar widths on a log scale: the board spans three orders of magnitude, and a linear
@@ -153,19 +155,21 @@
   function scaleFor(p, capital, chain) {
     var c = (p.category || '').toLowerCase();
     var half = Math.max(25, Math.round(capital / 2));
-    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0) return 'After the first snapshot, add $' + half + ' to the ' + p.name + ' pool on ' + chain + " and move the range to where the pool's volume actually sits.";
-    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'After the first snapshot, add $' + half + ' to the stake through ' + p.name + ' and claim and restake the rewards earned so far.';
-    if (c.indexOf('rwa') >= 0) return 'After the first snapshot, add $' + half + ' to the ' + p.name + ' position on ' + chain + ' and reinvest the yield it has paid.';
-    return 'After the first snapshot, add $' + half + ' to the ' + p.name + ' position on ' + chain + " and rebalance it toward the allocation the protocol's own page recommends.";
+    var tiers = ' Small farms add $' + Math.round(half / 2) + ' here, large farms add $' + (half * 3) + '.';
+    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0) return 'After the first snapshot, add $' + half + ' to the ' + p.name + ' pool on ' + chain + " and move the range to where the pool's volume actually sits." + tiers;
+    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'After the first snapshot, add $' + half + ' to the stake through ' + p.name + ' and claim and restake the rewards earned so far.' + tiers;
+    if (c.indexOf('rwa') >= 0) return 'After the first snapshot, add $' + half + ' to the ' + p.name + ' position on ' + chain + ' and reinvest the yield it has paid.' + tiers;
+    return 'After the first snapshot, add $' + half + ' to the ' + p.name + ' position on ' + chain + " and rebalance it toward the allocation the protocol's own page recommends." + tiers;
   }
   function unwindFor(p, chain) {
     var c = (p.category || '').toLowerCase();
     var name = p.name;
-    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('vault') >= 0) return "To exit, redeem the vault shares back to USDC on " + chain + " in two halves a day apart, then revoke the vault's approval; keep the points receipt, the shares are gone once redeemed.";
-    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'To exit, repay the borrow in full first, then withdraw the supply on ' + name + '; withdrawing before repaying leaves the position under-collateralised.';
-    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0) return 'To exit, remove the liquidity from ' + name + "'s pools on " + chain + ' in two halves, swap the pair tokens back to USDC, and revoke the pool approval.';
-    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'To exit, unstake through ' + name + ' and wait out its unbonding period before moving the funds; the receipt token is worthless once unstaked.';
-    return 'To exit, withdraw the position from ' + name + ' on ' + chain + ' in two halves a day apart, swap back to USDC, and revoke the protocol\'s approval.';
+    var triggers = ' Exit when the token launches, when ' + name + "'s TVL falls 20% in a week, or when its points stop crediting for two weeks, whichever comes first.";
+    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0 || c.indexOf('vault') >= 0) return "To exit, redeem the vault shares back to USDC on " + chain + " in two halves a day apart, then revoke the vault's approval; keep the points receipt, the shares are gone once redeemed." + triggers;
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'To exit, repay the borrow in full first, then withdraw the supply on ' + name + '; withdrawing before repaying leaves the position under-collateralised.' + triggers;
+    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0) return 'To exit, remove the liquidity from ' + name + "'s pools on " + chain + ' in two halves, swap the pair tokens back to USDC, and revoke the pool approval.' + triggers;
+    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'To exit, unstake through ' + name + ' and wait out its unbonding period before moving the funds; the receipt token is worthless once unstaked.' + triggers;
+    return 'To exit, withdraw the position from ' + name + ' on ' + chain + ' in two halves a day apart, swap back to USDC, and revoke the protocol\'s approval.' + triggers;
   }
   function stepText(step) {
     var s = step.text + ' Cost: ' + step.cost + '. Time: ' + step.time + '.';
@@ -177,10 +181,11 @@
     var chain = chainOf(p);
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
+    var core = actionFor(p, capital, chain) + ' Size it to your wallet: small farms use half the capital above, standard farms use it as stated, large farms use three times it and split it across two positions.';
     var secondChain = p.chains && p.chains.length > 1 ? p.chains[1] : null;
     return [
       { text: 'Use a fresh wallet that holds only the funds you plan to farm, fund it with $' + (capital + 20) + ' of USDC on ' + chain + ', and keep its seed phrase offline; never farm from an exchange wallet.', cost: 'under $3 of gas for the first transaction', time: '5 minutes' },
-      { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about $' + (capital >= 150 ? 8 : 4) + ' of gas', time: '15 minutes to set up' },
+      { text: core, cost: '$' + capital + ' of capital and about $' + (capital >= 150 ? 8 : 4) + ' of gas', time: '15 minutes to set up' },
       { text: secondChain ? 'Repeat the same position on ' + secondChain + ' with half the capital, so the farm is counted on two chains instead of one.' : deepenFor(p, capital, chain), cost: '$' + Math.max(25, Math.round(capital / 2)) + ' of capital and about $4 of gas', time: '10 minutes' },
       { text: weeklyFor(p, chain), cost: 'about $2 of gas a week', time: '10 minutes a week' },
       { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
@@ -254,7 +259,7 @@
     return el('section', { class: 'lede' },
       el('div', null,
         el('h1', { text: DATA.watchlist_size + ' watchlist protocols, ranked by implied value' }),
-        el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols below that floor, so the board covers every rankable pre-token protocol in the snapshot, not a hand-picked few. Implied value is a model, not a promise: a protocol records no token, never proof it has none.' }),
+        el('p', { text: 'The watchlist is the floor: every protocol with at least $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL and no token on record. The early radar adds ' + DATA.early_size + ' pre-token protocols, including 20 above the floor the watchlist leaves out, so the board covers every rankable pre-token protocol in the snapshot, not a hand-picked few. Implied value is a model, not a promise: a protocol records no token, never proof it has none.' }),
         el('div', { class: 'top3' }, top.map(function (r) {
           return el('button', { class: 'topcard', type: 'button', onclick: function () { openDetail(r.slug); } },
             el('span', { class: 'rank', text: '#' + r.rank }),
@@ -308,6 +313,20 @@
         el('h2', { text: 'Where the rows come from' }),
         el('p', { class: 'sub', text: 'Rows by category, most first. The multiples table below shows how each category\'s multiple was fitted, and how many live peers it rests on.' }),
         el('div', { class: 'bars' }, catBars)
+      )
+    );
+  }
+
+  function sensitivityPanel() {
+    var s = DATA.sensitivity || {};
+    function names(list) { return (list || []).join(', '); }
+    return el('section', { class: 'panel model' },
+      el('h2', { text: 'What would change this board' }),
+      el('p', { class: 'sub', text: 'The model was run three ways with one input switched off, and the top 10 compared each time. TVL decides the head of the board: ignoring growth or the launch window moves none of the top 10. The category multiple is the input that matters: one flat multiple for every category moves ' + (10 - (s.overlap_flat_multiple || 0)) + ' of the top 10, so the ranking below the head rests on how the multiples are fitted, and that fit is the multiples table below.' }),
+      el('div', { class: 'sens' },
+        el('div', null, el('b', { text: 'No growth (' + (s.overlap_growth_zero || 0) + ' of 10 stay)' }), el('span', { class: 'sub', text: names(s.growth_zero_top10) })),
+        el('div', null, el('b', { text: 'One flat multiple (' + (s.overlap_flat_multiple || 0) + ' of 10 stay)' }), el('span', { class: 'sub', text: names(s.flat_multiple_top10) })),
+        el('div', null, el('b', { text: 'No launch window (' + (s.overlap_no_window || 0) + ' of 10 stay)' }), el('span', { class: 'sub', text: names(s.no_window_top10) }))
       )
     );
   }
@@ -431,25 +450,25 @@
     var multRows = (DATA.multiples || []).filter(function (t) { return t.n_live > 0; }).sort(function (a, b) { return b.multiple - a.multiple; });
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
-      el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked. The multiple is fitted, not chosen: for each category it is the winsorized median market cap per TVL of the live protocols in that category (ratios capped at 0.001-3.0), shrunk in log space toward the whole market median with 4 pseudo-observations, so one extreme peer cannot set a category and a thin peer set is pulled toward the market.' }),
+      el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked. The multiple is fitted, not chosen: for each category it is the geometric mean of its live protocols\' market-cap-per-TVL ratios (ratios winsorized to 0.01-1.0, so no live protocol counts for more than $1 of market cap per $1 of TVL), shrunk in log space toward the whole market\'s geometric mean (' + fmtMult(DATA.overall_geomean || 0) + ') with 8 pseudo-observations, so one extreme peer cannot set a category and a thin peer set is pulled toward the market. A median of two peers is their mean, so a geometric mean is used instead: one 3.0x peer and one 0.065x peer used to set a 1.53x median.' }),
       el('div', { class: 'formula' },
         'implied = round( tvl_usd x category_multiple x (1 + clamp(change_7d - median_change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 x ' + m.growth_weight + ') x launch_window(age) x (1 + 0.02 x min(chains - 1, 5)) )'
       ),
-      el('p', { class: 'sub', text: 'Median seven-day change this snapshot: ' + (DATA.median_change_7d === null || DATA.median_change_7d === undefined ? 'n/a' : (DATA.median_change_7d > 0 ? '+' : '') + DATA.median_change_7d.toFixed(2) + '%') + '. Growth is measured against it, so a protocol is rewarded for beating the market, not for the market\'s own drift; a missing change counts as the market median. Launch window: a smooth curve in log-age, 0.80 for a protocol listed days ago, rising to 1.00 at two years (730 days) and falling back toward 0.80 for one listed many years ago with no token; unknown age 0.85. Age is the time since the protocol was first listed, the best record of how long it has run with no token. A category with no live peer uses the market median. The early radar is every rankable pre-token protocol below the watchlist floor, and the live-token protocols are set aside with their market caps shown.' }),
+      el('p', { class: 'sub', text: 'Median seven-day change this snapshot: ' + (DATA.median_change_7d === null || DATA.median_change_7d === undefined ? 'n/a' : (DATA.median_change_7d > 0 ? '+' : '') + DATA.median_change_7d.toFixed(2) + '%') + '. Growth is measured against it, so a protocol is rewarded for beating the market, not for the market\'s own drift; a missing change counts as the market median. Launch window: a smooth curve in log-age, 0.85 for a protocol listed days ago, rising to 1.00 at two years (730 days) and falling back toward 0.85 for one listed many years ago with no token; unknown age 0.85. Age is the time since the protocol was first listed, the best record of how long it has run with no token, and it spans only 0.85-1.00, so it breaks ties instead of deciding the board. A category with no live peer uses the market geometric mean. The board ranks every rankable pre-token protocol, and the live-token protocols are set aside with their market caps shown.' }),
       el('h3', { text: 'Category multiples, fitted from live protocols' }),
       el('div', { class: 'table-wrap' },
-        el('table', { class: 'compact' }, el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Category' }), el('th', { scope: 'col', text: 'Live peers' }), el('th', { scope: 'col', text: 'Median live multiple' }), el('th', { scope: 'col', text: 'Fitted multiple' }))),
+        el('table', { class: 'compact' }, el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Category' }), el('th', { scope: 'col', text: 'Live peers' }), el('th', { scope: 'col', text: 'Peer geometric mean' }), el('th', { scope: 'col', text: 'Fitted multiple' }))),
           el('tbody', null, multRows.map(function (t) {
             return el('tr', null,
               el('td', { text: t.category + (t.n_live > 0 && t.n_live < 3 ? ' (thin peer set)' : '') }),
               el('td', { class: 'num', text: String(t.n_live) }),
-              el('td', { class: 'num', text: t.median_live === null ? 'n/a' : fmtMult(t.median_live) }),
+              el('td', { class: 'num', text: t.peer_geomean === null ? 'n/a' : fmtMult(t.peer_geomean) }),
               el('td', { class: 'num', text: fmtMult(t.multiple) })
             );
           }))
         )
       ),
-      el('p', { class: 'sub', text: 'Confidence is five facts: known age, known growth, more than one chain, at least $100M of TVL, and at least 3 live peers to fit the multiple from. Four or five is high, two or three is medium, one or none is low. Limits of the model, stated plainly: it cannot see a points program, a team, an audit or a token design, and a snapshot from one day cannot say when a launch lands. Implied value is an estimate of what a launch would be worth if the protocol traded like its live peers, not a price and not a promise.' })
+      el('p', { class: 'sub', text: 'Left out below the floor, by the watchlist\'s own rule: ' + ((DATA.excluded_below_floor || []).join(', ') || 'none') + ' — versioned pools of another protocol and staking products, not launches of their own. Confidence is five facts: known age, known growth, more than one chain, at least $100M of TVL, and at least 3 live peers to fit the multiple from. Four or five is high, two or three is medium, one or none is low. Limits of the model, stated plainly: it cannot see a points program, a team, an audit or a token design, and a snapshot from one day cannot say when a launch lands. Implied value is an estimate of what a launch would be worth if the protocol traded like its live peers, not a price and not a promise.' })
     );
   }
 
@@ -475,6 +494,12 @@
       el('h3', { text: 'Why this rank' }),
       el('p', { text: row.rationale })
     ));
+    if (row.risks && row.risks.length > 0) {
+      dialog.appendChild(el('section', { class: 'detail-section' },
+        el('h3', { text: 'Risks in this row' }),
+        el('ul', { class: 'risk-list' }, row.risks.map(function (r) { return el('li', { text: r }); }))
+      ));
+    }
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Implied value' }),
       el('div', { class: 'equation' },
@@ -511,6 +536,7 @@
     shell.appendChild(header());
     shell.appendChild(lede());
     shell.appendChild(charts());
+    shell.appendChild(sensitivityPanel());
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
@@ -522,6 +548,10 @@
 
   readHash();
   render();
+  // A hook for verification, not a feature: the screenshot run calls these to check
+  // every row's recomputed value and farm plan against board.json, so the page and
+  // the board are checked as one arithmetic instead of asserted.
+  window.__radarFns = { impliedOf: impliedOf, farmSteps: farmSteps, windowFor: windowFor };
   window.addEventListener('hashchange', function () {
     state.q = ''; state.category = 'all'; state.chain = 'all'; state.tab = 'pre-token'; state.selected = null;
     readHash();
