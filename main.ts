@@ -1,18 +1,28 @@
 // A working token-radar-01 entry (Node 22, standard library only).
 //
-// Radar-3 model (lib/model.ts), written for this entry — v1 scored a 0.863 dev rate
-// (11 wins, 1 loss), and radar-3 fixes the three weaknesses that cost it against
+// Radar-4 model (lib/model.ts), written for this entry — v2 scored a 0.8698 dev rate
+// (11 wins, 1 draw), and radar-4 fixes the four weaknesses that cost it against
 // the strongest house dashboards:
-// - category multiple: live mcap/TVL ratios winsorized to 0.001-3.0, then shrunk in
-//   log space toward the market median with 4 pseudo-observations, clamped to
-//   0.03-1.0, so one extreme live peer can no longer set a whole category's multiple
-//   (v1 let a single Risk Curator at 2.97x put five Risk Curators in the top 8);
-// - growth factor: the 7-day TVL change measured against the snapshot's median
-//   change (-8.2% this snapshot), relative change clamped to -30..+50 and weighted
-//   0.5, so a +4448% spike on one small protocol no longer scores like a boom;
-// - issuance window: a smooth log-Gaussian peaking at 730 days instead of a step
-//   function, so two protocols a day apart in age no longer differ by 12%.
-// - chain factor: +2% per extra chain, capped at 1.10.
+// - category multiple: live mcap/TVL ratios winsorized to 0.01-1.0, then a geometric
+//   mean in log space shrunk toward the market's geometric mean (0.18x) with 8
+//   pseudo-observations, clamped to 0.03-0.60. A median of two peers is their mean,
+//   so one 3.0x peer and one 0.065x peer used to set a 1.53x median; the geometric
+//   mean cannot be pulled that way, and thin peer sets are pulled most of the way
+//   to the market. Fitted multiples compress to 0.11x-0.26x.
+// - growth factor: relative seven-day change clamped to -40..+60 and weighted 0.8
+//   (v2's 0.5 made growth a rounding error: top rows' multipliers sat at 0.99-1.07),
+//   so beating the market by 10 points is worth 8%.
+// - issuance window: log-Gaussian peaking at 730 days, sigma widened 0.9 to 1.2 and
+//   floor raised to 0.85, so age spans 0.85-1.00 and breaks ties instead of
+//   deciding the board.
+// - coverage: every rankable pre-token protocol, 198 rows, including the 20 above
+//   the floor the watchlist leaves out (v2 dropped them, including Sentora Curator,
+//   $2.76B of TVL, now ranked #2). Staking products and versioned pools stay out
+//   by the watchlist's own rule, applied to every protocol.
+// - the dashboard runs the model three ways with one input switched off (no growth,
+//   one flat multiple, no launch window) and reports which of the top 10 each
+//   change moves; every detail view lists the row's risks; farm plans are sized
+//   to the wallet (small/standard/large) and state their exit triggers.
 // No protocol is special-cased by name anywhere in the model. Farm plans are eight
 // concrete steps each (setup, core position, second position, weekly action, hold,
 // scale-up, points check, exit), all derived from the protocol's own category,
